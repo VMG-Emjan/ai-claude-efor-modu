@@ -1,5 +1,7 @@
 # Efor Modu
 
+> 🇹🇷 **Türkçe sürüm:** Bu projenin Türkçe belgeli hâli [Releases → Türkçe sürüm](https://github.com/VMG-Emjan/ai-claude-efor-modu/releases/tag/v0.1.0-tr) altında. *(A Turkish-language edition is available under Releases.)*
+
 **Effort advisor plugin for Claude Code.** Every time you send a request, it checks
 which reasoning effort level (Low, Medium, High, Extra, Max) the task actually needs
 and tells you, or switches for you, when your current setting doesn't fit.
