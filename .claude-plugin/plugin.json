@@ -1,0 +1,6 @@
+{
+  "name": "efor-modu",
+  "version": "0.1.0",
+  "description": "Suggests the right effort level (Low, Medium, High, Extra, Max) for every request; toggle with /efor.",
+  "types": "./types/index.d.ts"
+}
