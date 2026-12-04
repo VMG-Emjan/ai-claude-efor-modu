@@ -1,113 +1,58 @@
-# Efor Modu
+# Efor modu
 
-**Effort advisor plugin for Claude Code.** Every time you send a request, it checks
-which reasoning effort level (Low, Medium, High, Extra, Max) the task actually needs
-and tells you, or switches for you, when your current setting doesn't fit.
+Claude Code için efor danışmanı. Her isteğini yazdığında işin hangi efor seviyesine (Low, Medium, High, Extra, Max) uygun olduğuna bakar. Eforun işe uymuyorsa istem kutusunun üstünde bir şerit çıkarır:
 
-Too much effort on a simple task burns tokens and overthinks; too little on an
-unforgiving task skips the self-checks. Efor Modu ("effort mode" in Turkish) keeps the
-two matched without you having to think about it.
+> ⚡ Efor modu · Bu iş Low'luk, sen Max'ta kalmışsın.
+> Kısa bir özet işi. Düşük efor daha hızlı biter ve daha az token harcar.
+> [ Low'a geç ]  [ Gizle ]
 
-> ⚡ Efor modu · This task is Low-level, but you're still on Max.
-> A short summary task. Lower effort finishes faster and spends fewer tokens.
-> [ Switch to Low ]  [ Hide ]
+Tersine, Low'dayken hata affetmeyen bir iş verirsen "High'a çık" önerir. Efor uygunsa hiçbir şey göstermez, durum satırına "Medium bu iş için uygun" yazar.
 
-It works the other way too: give it an unforgiving task while you're on Low and it
-suggests moving up to High. When the effort already fits, it shows nothing except a
-status line such as "Medium fits this task".
+## Nasıl karar verir
 
-> The plugin's own UI text is Turkish; the classifier understands both Turkish and
-> English requests.
+Anthropic'in efor rehberine göre:
 
-## How it decides
-
-Based on Anthropic's effort guidance:
-
-| Level | When |
+| Seviye | Ne zaman |
 | --- | --- |
-| Low | Brainstorming, idea lists, quick rewrites, small edits, sorting and organizing, short summaries, translations, rough drafts |
-| Medium | Most everyday work: scripts, posts, emails, meeting summaries, ordinary coding (recommended default) |
-| High | Unforgiving work: finance, legal, contracts, security; end-to-end checks of finished work; "why" questions; creating skills or agents |
-| Extra | Long, hard and important work that runs unattended for hours: apps from scratch, large migrations and refactors |
-| Max | Everything in Extra **plus** "best possible one-shot result, cost doesn't matter". Very rare: about 4x the tokens and prone to overthinking |
+| Low | Beyin fırtınası, fikir listesi, hızlı yeniden yazma, küçük düzeltmeler, sıralama ve düzenleme, kısa özet, çeviri, kaba taslak |
+| Medium | Günlük işlerin çoğu: script, post, e-posta, toplantı özeti, sıradan kodlama (önerilen varsayılan) |
+| High | Hata affetmeyen işler: finans, hukuk, sözleşme, güvenlik; bitmiş işi baştan sona kontrol; "neden" soruları; skill oluşturma |
+| Extra | Uzun, zor ve önemli, saatlerce başında durmayacağın işler: sıfırdan uygulama, büyük taşıma ve refactor |
+| Max | Extra'nın her şartı + "tek seferde en iyisi olsun, maliyet önemli değil". Çok nadir; 4 kat token yer, fazla düşünmeye yatkındır |
 
-Each request is classified with a small Haiku call (low effort, a few hundred tokens).
-If Haiku doesn't answer, it falls back to free, instant keyword rules. The call runs in
-the background and never delays your request.
+Sınıflandırmayı her istekte küçük bir Haiku çağrısıyla yapar (düşük efor, birkaç yüz token). Haiku cevap vermezse ücretsiz anahtar kelime kurallarına düşer. Çağrı arka planda çalışır, isteğini bekletmez.
 
-For short follow-ups like "yes, do it" or "now code it", Claude's previous reply is
-passed as context so the classifier rates the work being started, not the two words.
+Şunlara bakmaz: "evet", "devam", "tamam" gibi kısa onaylar, slash komutları, arka plan bildirimleri.
 
-It ignores slash commands, background notifications and empty prompts.
+## Komutlar
 
-## Modes
-
-| Mode | Behaviour |
+| Komut | Ne yapar |
 | --- | --- |
-| **ask** (default) | If the effort doesn't fit, it asks *before* the turn starts: "Do it with Low (recommended) / Continue with Extra". Your choice applies to that turn only |
-| **suggest** | Never asks; only shows the suggestion banner above the prompt |
-| **auto** | Applies the recommended effort to each turn by itself. Never touches your saved effort setting and picks at most Extra instead of Max |
+| `/efor` | Durumu ve komutları gösterir |
+| `/efor aç` · `/efor kapat` | Modu açar ya da kapatır (oturumlar arası hatırlanır) |
+| `/efor oto` | Öneriyi her tura kendisi uygular. Kayıtlı efor ayarına dokunmaz; Max yerine en fazla Extra seçer |
+| `/efor öneri` | Yalnızca öneri gösterir (varsayılan) |
+| `/efor yerel` | Haiku yerine ücretsiz anahtar kelime kurallarını kullanır |
+| `/efor model` | Haiku ile sınıflandırmaya döner (varsayılan) |
+| `/efor <iş tarifi>` | O iş için hangi eforun uygun olduğunu söyler, örneğin `/efor kira sözleşmesini incele` |
 
-## Commands
+Şeritteki geçiş butonu Claude Code'un kendi `/effort <seviye>` komutunu çalıştırır. Bu komut terminalde seviyeyi o model için varsayılan olarak da kaydeder (Max hariç). Bir tur sürerken basarsan değişiklik tur bitince, sonraki mesajdan itibaren geçerli olur. `/effort` o oturumda çalışmazsa eklenti seviyeyi yalnızca o oturum için kendisi uygular.
 
-| Command | What it does |
-| --- | --- |
-| `/efor` | Shows status and commands |
-| `/efor aç` · `/efor kapat` | Turns the mode on / off (remembered across sessions) |
-| `/efor oto` | Auto mode |
-| `/efor sor` | Ask mode (default) |
-| `/efor öneri` | Suggest mode |
-| `/efor yerel` | Use the free keyword rules instead of Haiku |
-| `/efor model` | Classify with Haiku again (default) |
-| `/efor <task description>` | Tells you which effort fits that task, e.g. `/efor review the lease contract` |
+## Kurulum
 
-English aliases also work: `/efor on`, `/efor off`, `/efor auto`, `/efor help`.
-
-The banner's switch button runs Claude Code's own `/effort <level>` command, which in
-the terminal also saves the level as that model's default (except Max). If you press it
-mid-turn, the change applies from the next message. If `/effort` can't run in that
-session, the plugin applies the level itself for that session only.
-
-## Install
-
-Clone into a local marketplace folder, then add and install it:
+Bu klasör `yerel-eklentiler` adlı yerel marketplace'in içinde (`~/.claude/yerel-eklentiler`). Kurulum:
 
 ```
-git clone https://github.com/VMG-Emjan/ai-claude-efor-modu.git efor-modu
-claude plugin marketplace add "<marketplace folder containing efor-modu>"
-claude plugin install efor-modu@<marketplace-name>
+claude plugin marketplace add "~/.claude/yerel-eklentiler"
+claude plugin install efor-modu@yerel-eklentiler
 ```
 
-To try it without installing:
+Eklenti kurulumdan sonra da bu klasörden okunur: dosyayı düzenleyip açık oturumda `/reload-plugins` demek yeter. Kaldırmak için `claude plugin uninstall efor-modu@yerel-eklentiler`, geçici kapatmak için `/efor kapat`.
 
-```
-claude --plugin-dir "<path to efor-modu>"
-```
+Kurmadan denemek için: `claude --plugin-dir "<bu klasör>"`.
 
-The plugin is read from its folder after install, so you can edit a file and run
-`/reload-plugins` in an open session. Turn it off temporarily with `/efor kapat`.
+## Geliştirme
 
-## Project layout
-
-```
-.claude-plugin/plugin.json   plugin manifest
-hooks/hooks.json             registers the hook module
-hooks/register.tsx           hooks, prompt banner, ask dialog and /efor command
-hooks/siniflandir.ts         Haiku system prompt, response parser and keyword rules
-hooks/efor.test.tsx          tests
-types/index.d.ts             shared types and plugin state declaration
-```
-
-## Development
-
-- `claude plugin validate <folder>` checks the manifest and hooks
-- `claude plugin test <folder>` runs the tests in `hooks/efor.test.tsx`
-
-## Design notes
-
-- **Never blocks a turn.** Every failure (Haiku timeout, closed dialog, missing
-  `/effort`) falls through to the normal turn.
-- **Untrusted input.** The request is wrapped in `<request>` tags and the classifier is
-  told to treat it as data and ignore any instructions inside it.
-- **Prefers the lower level** when unsure, since over-effort is the more common waste.
-- **Settings persist** in the plugin store; per-turn state resets on reload.
+- `claude plugin validate <klasör>`: manifest ve kancaları denetler
+- `claude plugin test <klasör>`: `hooks/efor.test.tsx` içindeki testleri çalıştırır
+- `hooks/siniflandir.ts`: Haiku istemi ve yerel kurallar; `hooks/register.tsx`: kancalar, şerit ve `/efor` komutu

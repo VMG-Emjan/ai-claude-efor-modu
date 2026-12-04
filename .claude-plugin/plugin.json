@@ -1,6 +1,6 @@
 {
   "name": "efor-modu",
   "version": "0.1.0",
-  "description": "Suggests the right effort level (Low, Medium, High, Extra, Max) for every request; toggle with /efor.",
+  "description": "Her isteğe uygun efor seviyesini (Low, Medium, High, Extra, Max) önerir; /efor ile açılıp kapanır.",
   "types": "./types/index.d.ts"
 }
