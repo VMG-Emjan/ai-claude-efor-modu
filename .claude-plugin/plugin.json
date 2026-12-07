@@ -6,5 +6,6 @@
     "name": "VMG-Emjan"
   },
   "homepage": "https://github.com/VMG-Emjan/ai-claude-efor-modu",
-  "types": "./types/index.d.ts"
+  "types": "./types/index.d.ts",
+  "license": "MIT"
 }

@@ -191,3 +191,7 @@ types/index.d.ts                ortak tipler ve eklenti durumu bildirimi
   sürecinde çalıştığı için oturumlar bekleyen sınıflandırmaları paylaşmaz.
 
 Değişiklikler için: [CHANGELOG.md](CHANGELOG.md).
+
+## Lisans
+
+[MIT](LICENSE)
