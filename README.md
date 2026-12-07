@@ -195,3 +195,7 @@ types/index.d.ts                shared types and plugin state declaration
   so sessions never share pending classifications.
 
 See [CHANGELOG.md](CHANGELOG.md) for what changed.
+
+## License
+
+[MIT](LICENSE)
