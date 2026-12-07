@@ -1,6 +1,6 @@
 # Efor Modu
 
-> 🇹🇷 **Türkçe sürüm:** Bu projenin Türkçe belgeli hâli [Releases → Türkçe sürüm](https://github.com/VMG-Emjan/ai-claude-efor-modu/releases/tag/v0.2.0-tr) altında. *(A Turkish-language edition is available under Releases.)*
+> 🇹🇷 **Türkçe sürüm:** Bu projenin Türkçe belgeli hâli [Releases → Türkçe sürüm](https://github.com/VMG-Emjan/ai-claude-efor-modu/releases/tag/v0.2.1-tr) altında. *(A Turkish-language edition is available under Releases.)*
 
 **Effort advisor plugin for Claude Code.** Every time you send a request, it measures
 what the task needs, picks the matching reasoning effort level (Low, Medium, High,
@@ -19,7 +19,7 @@ After each turn the status line reports the outcome, for example
 `⚡ Low saved ~3.6k tokens (Max would be ~4.0k)` or
 `⚡ Medium fit · 2.1k tokens; High would be ~3.6k`.
 
-The interface is Turkish by default; `/efor lang en` switches it to English. The
+The interface is English by default; `/efor lang tr` switches it to Turkish. The
 classifier understands requests in both languages.
 
 ## How it decides
@@ -132,7 +132,7 @@ tokens are not counted, since effort does not change them.
 | `/efor rule …` | Folder and keyword rules |
 | `/efor stats` | Token savings and level distribution |
 | `/efor pane` · `/efor pane off` | Opens / closes the effort pane |
-| `/efor lang en` · `/efor lang tr` | Interface language |
+| `/efor lang en` · `/efor lang tr` | Interface language (English by default) |
 | `/efor <task description>` | Which effort fits that task, e.g. `/efor review the lease contract` |
 
 Every command also has a Turkish form: `aç`, `kapat`, `sor`, `öneri`, `oto`, `yerel`,
