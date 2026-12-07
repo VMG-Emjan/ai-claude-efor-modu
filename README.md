@@ -11,6 +11,7 @@ It tells you, asks you, or switches for you when your current setting doesn't fi
 
 [![Version](https://img.shields.io/badge/version-0.3.0-4493f8?style=flat-square)](.claude-plugin/plugin.json)
 [![CI](https://img.shields.io/github/actions/workflow/status/VMG-Emjan/ai-claude-efor-modu/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/VMG-Emjan/ai-claude-efor-modu/actions/workflows/ci.yml)
+[![Tests](https://img.shields.io/badge/tests-39%20passing-2ea44f?style=flat-square)](docs/development.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-2ea44f?style=flat-square)](LICENSE)
 [![Claude Code plugin](https://img.shields.io/badge/Claude%20Code-plugin-d97757?style=flat-square)](.claude-plugin/marketplace.json)
 [![TypeScript](https://img.shields.io/badge/TypeScript-hooks-3178c6?style=flat-square&logo=typescript&logoColor=white)](hooks)
@@ -65,7 +66,8 @@ classifier understands requests in both languages.
 ## Get started
 
 ```
-/plugin install efor-modu --marketplace VMG-Emjan/ai-claude-efor-modu
+/plugin marketplace add VMG-Emjan/ai-claude-efor-modu
+/plugin install efor-modu@ai-claude-efor-modu
 ```
 
 Or clone it and try it without installing:
@@ -111,7 +113,7 @@ Details: [How it decides](docs/how-it-decides.md) · [Design notes](docs/design-
 ## Quality
 
 - CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs `claude plugin validate .` and `claude plugin test .` on every push; the latest run on `main` passed.
-- Tests live in `hooks/efor.test.tsx` and `hooks/v2.test.tsx`.
+- 39 tests in `hooks/efor.test.tsx` and `hooks/v2.test.tsx` (classifier, level rule, task lock, retries, context setting, rules, model safety rules, savings, interface language); all 39 passed in the latest CI run on `main`.
 
 ## Known limitations
 

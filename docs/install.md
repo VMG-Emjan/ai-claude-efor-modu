@@ -4,7 +4,8 @@
 
 
 ```
-/plugin install efor-modu --marketplace VMG-Emjan/ai-claude-efor-modu
+/plugin marketplace add VMG-Emjan/ai-claude-efor-modu
+/plugin install efor-modu@ai-claude-efor-modu
 ```
 
 Or clone it and try it without installing:
