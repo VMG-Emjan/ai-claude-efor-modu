@@ -1,6 +1,37 @@
+<div align="center">
+
+<img src="docs/assets/logo.svg" alt="Efor Modu logo" width="120">
+
 # Efor Modu
 
-> 🇹🇷 **Türkçe sürüm:** Bu projenin Türkçe belgeli hâli [Releases → Türkçe sürüm](https://github.com/VMG-Emjan/ai-claude-efor-modu/releases/tag/v0.3.0-tr) altında. *(A Turkish-language edition is available under Releases.)*
+**Effort advisor plugin for Claude Code.**
+
+Every request is measured on five dimensions and matched to an effort level, Low to Max.<br />
+It tells you, asks you, or switches for you when your current setting doesn't fit.
+
+[![Version](https://img.shields.io/badge/version-0.3.0-4493f8?style=flat-square)](.claude-plugin/plugin.json)
+[![CI](https://img.shields.io/github/actions/workflow/status/VMG-Emjan/ai-claude-efor-modu/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/VMG-Emjan/ai-claude-efor-modu/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-2ea44f?style=flat-square)](LICENSE)
+[![Claude Code plugin](https://img.shields.io/badge/Claude%20Code-plugin-d97757?style=flat-square)](.claude-plugin/marketplace.json)
+[![TypeScript](https://img.shields.io/badge/TypeScript-hooks-3178c6?style=flat-square&logo=typescript&logoColor=white)](hooks)
+
+<sub>**English** · [Türkçe sürüm (Releases)](https://github.com/VMG-Emjan/ai-claude-efor-modu/releases/tag/v0.3.0-tr) · *A Turkish-language edition is available under Releases.*</sub>
+
+<a href="#get-started"><img alt="Get started" src="https://img.shields.io/badge/Get%20started-4493F8?style=for-the-badge" height="40"></a> <a href="docs/how-it-decides.md"><img alt="How it decides" src="https://img.shields.io/badge/How%20it%20decides-24292f?style=for-the-badge" height="40"></a> <a href="docs/commands.md"><img alt="Commands" src="https://img.shields.io/badge/Commands-24292f?style=for-the-badge" height="40"></a>
+
+<br />
+
+<img src="docs/assets/hero.svg" alt="A request is measured by Haiku or the free local keyword rules on five dimensions; a fixed rule turns them into a level, which is asked, suggested or applied." width="1000" />
+
+<sub>Measure the task, apply one fixed rule, then ask, suggest or switch.</sub>
+
+<img src="docs/assets/readme/screen-classifier.jpg" alt="Terminal output of the local keyword classifier on six requests: low, medium, high, high, xhigh and one low, plus a retry raised to high." width="1000" />
+
+<sub>Real output of the plugin's own keyword fallback (`hooks/siniflandir.ts`) run with Node on six sample requests. No API call.</sub>
+
+</div>
+
+## What Efor Modu does
 
 **Effort advisor plugin for Claude Code.** Every time you send a request, it measures
 what the task needs, picks the matching reasoning effort level (Low, Medium, High,
@@ -22,140 +53,16 @@ After each turn the status line reports the outcome, for example
 The interface is English by default; `/efor lang tr` switches it to Turkish. The
 classifier understands requests in both languages.
 
-## How it decides
+| Feature | What it does |
+|---|---|
+| Five-dimension classifier | risk, scope, verify, duration, ambiguity → one fixed rule → level ([details](docs/how-it-decides.md)) |
+| Modes | ask (default), suggest, auto ([details](docs/modes.md)) |
+| Task lock and retries | follow-ups never drop the level; retries climb to at least High ([details](docs/how-it-decides.md#task-lock)) |
+| Folder and word rules | `/efor rule add folder "Tekla MCP" at-least high` ([details](docs/how-it-decides.md#rules)) |
+| Model suggestions | optional auto model with strict downgrade rules ([details](docs/model-suggestions-and-auto-model.md)) |
+| Effort pane and stats | agents, tokens, estimated savings ([details](docs/effort-pane.md)) |
 
-The classifier does not guess a level directly. It **measures the task on five
-dimensions**, and a fixed rule turns the scores into a level, so the same task always
-gets the same answer:
-
-| Dimension | Scale |
-| --- | --- |
-| risk | 0 harmless · 1 small cost of a mistake · 2 money, legal, security, exact data · 3 irreversible or production |
-| scope | 0 one small thing · 1 one normal task · 2 several connected parts · 3 a whole app, system or codebase |
-| verify | 0 no checking · 1 normal care · 2 end-to-end check, audit, root cause |
-| duration | 0 minutes · 1 up to an hour · 2 hours unattended |
-| ambiguity | 0 clear · 1 some interpretation · 2 open design decisions |
-
-| Level | Rule (first match wins) |
-| --- | --- |
-| Extra | scope 3 **and** (duration 2 **or** risk ≥ 2) |
-| Max | as Extra, **and** the user explicitly wants the best one-shot result regardless of cost |
-| High | risk ≥ 2, **or** verify 2, **or** scope ≥ 2 with ambiguity ≥ 1 |
-| Low | scope 0, risk 0, verify 0 |
-| Medium | everything else (the recommended default) |
-
-The scores come from a small Haiku call (low effort, a few hundred tokens) that runs in
-the background. If Haiku doesn't answer, free local keyword rules produce the same
-dimensions instantly. Keywords match at word start, so `tax` matches *taxes* but not
-*taxi*, and `auth` no longer matches *author*.
-
-It also reads **the last few turns of the conversation** (3 by default: your last 3
-messages and Claude's last 3 replies, each cut to its last 600 characters), so a short
-follow-up like "yes, do it" is rated by the work it starts, and a repeated request is
-recognised. `/efor context <0-10>` sets how many turns it reads; `0` turns context off.
-More context costs a few hundred extra Haiku input tokens per request and adds no
-noticeable delay. Slash commands, background notifications and empty prompts are
-ignored.
-
-### Retries
-
-When you ask again for something that did not work ("still broken", "same error",
-"hâlâ olmadı", or a request very close to one of your recent messages), the task is
-treated as a **retry**: it needs root-cause work, not the same quick answer. Each retry
-raises the effort one level above the task lock, at least High and at most Extra. Haiku
-flags retries too (`retry` in its answer); the keyword check works even without Haiku.
-
-### Task lock
-
-Haiku also says whether a request starts **new work** or **continues** the current
-task. While a task continues, its effort never drops: "also fix this line" in the
-middle of a High task stays on High (it can still go up). A new task releases the lock.
-Plain approvals such as "yes" or "continue" skip the Haiku call entirely and stay on
-the lock's level.
-
-### Rules
-
-Pin effort for a folder or for requests that mention a word:
-
-```
-/efor rule add folder "Tekla MCP" at-least high
-/efor rule add word contract at-least high
-/efor rule add folder Catalog at-most medium
-/efor rule list · /efor rule remove <no>
-```
-
-A folder rule matches the session's working folder, a word rule the request text.
-When an at-least and an at-most rule disagree, at-least wins (the safer side).
-Turkish forms also work: `/efor kural ekle klasör "Tekla MCP" en-az high`.
-
-## Modes
-
-| Mode | Behaviour |
-| --- | --- |
-| **ask** (default) | If the effort doesn't fit, it asks *before* the turn starts: "Use Low (recommended) / Keep Max / Don't ask again this session". The choice applies to that turn; the third option switches to banners for the rest of the session |
-| **suggest** | Never asks; only shows the suggestion banner above the prompt |
-| **auto** | Applies the recommended effort to each turn by itself. Never touches your saved effort setting and picks at most Extra instead of Max |
-
-## Model suggestions and auto model
-
-The banner can also say *"Sonnet is enough for this task"* or *"This task needs a
-stronger model: Opus"*, with a button that runs `/model`. With
-`/efor auto-model on` the plugin picks the model per turn. Because a wrong model is
-worse than a wasted token, auto model is off by default and follows strict rules:
-
-1. **Upgrades are always allowed.** Risk ≥ 2 or level ≥ High moves to Opus.
-2. **Downgrades need all of these:** Haiku (not the keyword fallback) classified the
-   request; both Haiku and the keyword rules say it starts a **new** task; the running
-   task's lock is below High; risk, verify, ambiguity and duration are all 0 with
-   scope ≤ 1; and you did not ask for the best result regardless of cost. The same
-   rules gate the downgrade *suggestion*, so the banner does not nag on every task.
-3. **Never below Sonnet.** Haiku is only ever suggested; you decide.
-4. **Never mid-task.** The model chosen for a task stays until a new task begins, which
-   also keeps the prompt cache warm. If a follow-up turns risky, the stronger model
-   wins; if you switch the model yourself mid-task, your choice is kept.
-5. **Unknown model families and subagents are never touched.**
-
-## Effort pane
-
-`/efor pane` opens a side pane (it reopens in later sessions; `/efor pane off` closes it):
-
-- **Main chat** — current effort, model and the task lock
-- **Agents** — every subagent of the session with its type, effort, model, output
-  tokens and status (running, done, failed, stopped), plus the effort its task
-  suggests when it differs
-- **Tokens** — a bar chart of recent turns, *estimated without effort mode* (grey) next
-  to *actual* (orange), with the session total; the terminal gets a text chart
-
-`/efor stats` prints the same numbers in the chat, with totals across sessions.
-
-Savings are **estimates**: output (including thinking) tokens are scaled by rough
-per-level multipliers (Low 0.45 · Medium 1 · High 1.7 · Extra 2.5 · Max 4). Input
-tokens are not counted, since effort does not change them.
-
-## Commands
-
-| Command | What it does |
-| --- | --- |
-| `/efor` | Status and commands |
-| `/efor on` · `/efor off` | Turns the mode on / off (remembered across sessions) |
-| `/efor ask` · `/efor suggest` · `/efor auto` | Picks the mode (`ask` also re-enables asking for this session) |
-| `/efor local` · `/efor model` | Classify with free keyword rules / with Haiku (default) |
-| `/efor auto-model on` · `off` | Auto model on / off |
-| `/efor rule …` | Folder and keyword rules |
-| `/efor stats` | Token savings and level distribution |
-| `/efor pane` · `/efor pane off` | Opens / closes the effort pane |
-| `/efor context <0-10>` | How many previous turns the classifier reads (default 3, 0 off) |
-| `/efor lang en` · `/efor lang tr` | Interface language (English by default) |
-| `/efor <task description>` | Which effort fits that task, e.g. `/efor review the lease contract` |
-
-Every command also has a Turkish form: `aç`, `kapat`, `sor`, `öneri`, `oto`, `yerel`,
-`oto-model aç`, `kural`, `istatistik`, `panel`, `dil`, `baglam`.
-
-The banner's switch button runs Claude Code's own `/effort <level>` command, which in
-the terminal also saves the level as that model's default (except Max). If `/effort`
-can't run in that session, the plugin applies the level itself for that session only.
-
-## Install
+## Get started
 
 ```
 /plugin install efor-modu --marketplace VMG-Emjan/ai-claude-efor-modu
@@ -168,47 +75,62 @@ git clone https://github.com/VMG-Emjan/ai-claude-efor-modu.git efor-modu
 claude --plugin-dir efor-modu
 ```
 
-The plugin is read from its folder, so you can edit a file and run `/reload-plugins` in
-an open session. Turn it off temporarily with `/efor off`.
+Turn it off temporarily with `/efor off`. All commands: [Commands](docs/commands.md).
 
-## Project layout
+## Showcases
 
-```
-.claude-plugin/plugin.json      plugin manifest
-.claude-plugin/marketplace.json one-line install from this repository
-hooks/hooks.json                registers the hook module
-hooks/register.tsx              hooks: classification flow, ask dialog, banner, /efor command
-hooks/durum.ts                  settings, rule and pane commands
-hooks/siniflandir.ts            dimensions, the level rule, Haiku prompt, keyword rules
-hooks/kurallar.ts               folder and keyword rules
-hooks/model.ts                  model suggestion and the auto-model safety rules
-hooks/istatistik.ts             token estimates, SVG and text charts
-hooks/metin.ts                  Turkish and English interface text
-hooks/panel.tsx                 the effort pane
-hooks/*.test.tsx                tests
-types/index.d.ts                shared types and plugin state declaration
-```
+### Five scores, one fixed rule
 
-## Development
+<img src="docs/assets/readme/classify.svg" alt="The lease contract request scores risk 2 and verify 2, so the rule picks High." width="800" />
 
-- `claude plugin validate .` checks the manifest, hooks and types
-- `claude plugin test .` runs the tests
+<img src="docs/assets/readme/screen-classifier.jpg" alt="Terminal output of the keyword classifier; the third line rates the lease contract request High." width="800" />
 
-## Design notes
+<sub>Real output of the keyword fallback in `hooks/siniflandir.ts`, run with Node on sample requests (no Haiku call).</sub>
 
-- **Never blocks a turn.** Every failure (Haiku timeout, closed dialog, missing
-  `/effort`, a pane that can't open) falls through to the normal turn. In ask and auto
-  mode the turn waits at most 6 seconds for the classification.
-- **Untrusted input.** The request is wrapped in `<request>` tags and the classifier is
-  told to treat it as data and ignore any instructions inside it.
-- **Prefers the lower score** when unsure, since over-effort is the more common waste.
-- **State.** Settings, rules and lifetime totals persist in the plugin store; the
-  task lock, "don't ask again", agents and session stats live in session state, which
-  survives a plugin reload but not the session. Each session runs in its own process,
-  so sessions never share pending classifications.
+### Retries climb, follow-ups hold
 
-See [CHANGELOG.md](CHANGELOG.md) for what changed.
+<img src="docs/assets/readme/retry.svg" alt="A retry such as 'still broken, same error' is raised one level above the lock, at least High, at most Extra." width="800" />
 
-## License
+<sub>The last line of the same real output above: `"still broken, same error"` is detected as a retry and a Medium lock becomes High.</sub>
 
-[MIT](LICENSE)
+### Validated and tested on every push
+
+<img src="docs/assets/readme/ci.svg" alt="The CI workflow runs claude plugin validate and claude plugin test on Node 22." width="800" />
+
+<img src="docs/assets/readme/screen-ci.jpg" alt="GitHub Actions run #4 of CI for version 0.3.0: status Success, plugin job passed in 14 seconds." width="800" />
+
+<sub>The real GitHub Actions run page of this repository (CI #4, version 0.3.0, Success).</sub>
+
+## How it works
+
+The hook in [`hooks/register.tsx`](hooks/register.tsx) sends each request to a small Haiku call in the background;
+if Haiku does not answer, local keyword rules produce the same five dimensions instantly. `seviyeHesapla` turns them
+into a level with one rule, so the same task always gets the same answer. It never blocks a turn.
+Details: [How it decides](docs/how-it-decides.md) · [Design notes](docs/design-notes.md) · [Project layout](docs/project-layout.md).
+
+## Quality
+
+- CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs `claude plugin validate .` and `claude plugin test .` on every push; the latest run on `main` passed.
+- Tests live in `hooks/efor.test.tsx` and `hooks/v2.test.tsx`.
+
+## Known limitations
+
+- The keyword fallback only knows fixed phrases: in the output above, *"deploy the migration to production and drop the old table"* is rated Low because it matches neither `deploy to prod` nor `drop table`. With Haiku answering, this request is classified by the model instead.
+- Savings are estimates from per-level multipliers; input tokens are not counted.
+- Auto model never goes below Sonnet and never switches mid-task.
+
+## Documentation
+
+| Page | Contents |
+|---|---|
+| [How it decides](docs/how-it-decides.md) | Dimensions, level rule, retries, task lock, rules |
+| [Modes](docs/modes.md) | ask, suggest, auto |
+| [Model suggestions and auto model](docs/model-suggestions-and-auto-model.md) | The five safety rules |
+| [Effort pane](docs/effort-pane.md) | Main chat, agents, tokens |
+| [Commands](docs/commands.md) | Every `/efor` command |
+| [Install](docs/install.md) | Marketplace or plugin folder |
+| [Project layout](docs/project-layout.md) | Files |
+| [Development](docs/development.md) | Validate and test |
+| [Design notes](docs/design-notes.md) | Never blocks, untrusted input, state |
+| [License](docs/license.md) | MIT |
+| [CHANGELOG](CHANGELOG.md) | What changed |
