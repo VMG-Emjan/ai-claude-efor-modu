@@ -3,6 +3,7 @@ import type { EngineInterface, Register } from 'claude-code'
 
 import type { AjanSatiri, Dil, Kilit, ModelAile, Oneri, Oturum, Seviye } from '../types'
 import {
+  BAGLAM_SINIRI,
   STORE_TOPLAM,
   ayarOku,
   ayarYaz,
@@ -25,6 +26,7 @@ import {
   SIRA,
   SISTEM,
   atlanirMi,
+  baglamYaz,
   bosMu,
   cevabiCoz,
   devamGerekcesi,
@@ -32,10 +34,13 @@ import {
   onayMi,
   sade,
   seviyeMi,
+  tekrarGerekcesi,
+  tekrarMi,
+  tekrarSeviyesi,
   yerelSiniflandir,
   yerelYeniIs,
 } from './siniflandir'
-import type { Tavsiye } from './siniflandir'
+import type { Gecmis, Tavsiye } from './siniflandir'
 
 // Oturumun değerleri ($.state): yeniden yüklemede korunur. Alanlar değişirse `shape` etiketini artır.
 const oneri = atom({ plugin: 'efor-modu', key: 'oneri' } as const, null, { shape: 'oneri-2' })
@@ -57,7 +62,7 @@ const hamSiniflandir = async (
   $: EngineInterface,
   metin: string,
   ayar: Ayar,
-  baglam = '',
+  gecmis: Gecmis = [],
 ): Promise<Tavsiye> => {
   if (ayar.yontem === 'model') {
     try {
@@ -65,7 +70,7 @@ const hamSiniflandir = async (
       const r = await $.model.complete({
         model: 'haiku',
         system: SISTEM(ayar.dil),
-        prompt: modelIstemi(metin, baglam),
+        prompt: modelIstemi(metin, baglamYaz(gecmis)),
         maxTokens: 400,
         effort: 'low',
         timeoutMs: HAIKU_ZAMAN_ASIMI_MS,
@@ -79,7 +84,8 @@ const hamSiniflandir = async (
     }
   }
   // Kısa onayda ("evet yap") yerel kurallar asıl işi önceki cevaptan okur.
-  const icerik = atlanirMi(metin) && baglam ? `${baglam.slice(-1500)}\n${metin}` : metin
+  const sonCevap = [...gecmis].reverse().find(m => m.rol === 'assistant')?.metin ?? ''
+  const icerik = atlanirMi(metin) && sonCevap ? `${sonCevap.slice(-1500)}\n${metin}` : metin
   return { ...yerelSiniflandir(icerik, ayar.dil), yeniIs: yerelYeniIs(metin) }
 }
 
@@ -91,6 +97,7 @@ const sonTavsiye = async (
   t: Tavsiye,
   metin: string,
   dil: Dil,
+  gecmis: Gecmis = [],
 ): Promise<SonTavsiye> => {
   const kurallar = await kurallariGetir($)
   const kuralli = kurallar.length
@@ -107,6 +114,18 @@ const sonTavsiye = async (
   if (kilit && t.yeniIs === false && SIRA[sonuc.seviye] < SIRA[kilit.seviye]) {
     sonuc = { ...sonuc, seviye: kilit.seviye, gerekce: devamGerekcesi(dil) }
   }
+
+  // Düzelmeyen bir şey yeniden istendi: işin devamıdır ve her tekrar bir kademe yükseltir.
+  const oncekiIstekler = gecmis.filter(m => m.rol === 'user').map(m => m.metin)
+  if (t.tekrar || tekrarMi(metin, oncekiIstekler)) {
+    sonuc = {
+      ...sonuc,
+      tekrar: true,
+      yeniIs: false,
+      seviye: tekrarSeviyesi(sonuc.seviye, kilit?.seviye),
+      gerekce: tekrarGerekcesi(dil),
+    }
+  }
   return sonuc
 }
 
@@ -114,22 +133,33 @@ const tamSiniflandir = async (
   $: EngineInterface,
   metin: string,
   ayar: Ayar,
-  baglam = '',
-): Promise<SonTavsiye> => sonTavsiye($, await hamSiniflandir($, metin, ayar, baglam), metin, ayar.dil)
+  gecmis: Gecmis = [],
+): Promise<SonTavsiye> =>
+  sonTavsiye($, await hamSiniflandir($, metin, ayar, gecmis), metin, ayar.dil, gecmis)
 
-/** Claude'un son cevabı: "evet yap", "şimdi kodla" gibi devam mesajlarının hangi işi başlattığını anlamak için. */
-const sonCevap = async ($: EngineInterface): Promise<string> => {
+/**
+ * Son `tur` kullanıcı mesajı ve son `tur` Claude cevabı, eskiden yeniye: devam mesajlarının
+ * hangi işi sürdürdüğünü ve aynı şeyin tekrar istenip istenmediğini anlamak için.
+ */
+const gecmisOku = async ($: EngineInterface, tur: number): Promise<Gecmis> => {
+  if (tur <= 0) return []
   try {
     const mesajlar = await $.session.messages()
-    if (!Array.isArray(mesajlar)) return ''
+    if (!Array.isArray(mesajlar)) return []
+    const sayac = { user: 0, assistant: 0 }
+    const secilen: Gecmis = []
     for (let i = mesajlar.length - 1; i >= 0; i--) {
       const m = mesajlar[i]
-      if (m && m.role === 'assistant' && m.text) return m.text
+      if (!m || !m.text || (m.role !== 'user' && m.role !== 'assistant')) continue
+      if (sayac[m.role] >= tur) continue
+      sayac[m.role]++
+      secilen.unshift({ rol: m.role, metin: m.text })
+      if (sayac.user >= tur && sayac.assistant >= tur) break
     }
+    return secilen
   } catch {
-    // bağlam olmadan sınıflandır
+    return []
   }
-  return ''
 }
 
 // ---------------------------------------------------------------- tur durumu (modülün kendi değişkenleri)
@@ -365,8 +395,8 @@ async function istegiBaslat($: EngineInterface, metin: string) {
       : undefined
   const is: Promise<SonTavsiye | undefined> = devam
     ? Promise.resolve(devam)
-    : sonCevap($)
-        .then(baglam => tamSiniflandir($, metin, ayar, baglam))
+    : gecmisOku($, ayar.baglam)
+        .then(gecmis => tamSiniflandir($, metin, ayar, gecmis))
         .catch(() => undefined)
   // `tur` burada sıfırlanmaz: kuyruktaki bir istek, süren turun yeniden yazımını bozmamalı.
   const b: Bekleyen = { sira: ++sayac, is, metin }
@@ -456,6 +486,7 @@ const OTO_MODEL =
   /^(?:oto[- ]?model|model[- ]?oto|auto[- ]?model|model[- ]?auto)(?: (ac|acik|on|kapat|kapali|off))?$/
 const DIL = /^(?:dil|lang|language) (en|tr|english|ingilizce|turkce|turkish)$/
 const PANEL = /^(?:panel|pane)(?: (ac|on|kapat|off))?$/
+const BAGLAM = /^(?:baglam|context)(?: (\S+))?$/
 const KURAL = /^(?:kural|kurallar|rule|rules)(?: |$)/
 
 async function modKomutu($: EngineInterface, ayar: Ayar, k: string): Promise<string | undefined> {
@@ -517,6 +548,14 @@ async function eforKomutu($: EngineInterface, arg: string): Promise<string> {
     const yeni: Dil = ['en', 'english', 'ingilizce'].includes(dil[1] ?? '') ? 'en' : 'tr'
     await ayarYaz($, ayar, { dil: yeni })
     return METIN[yeni].dilAyarlandi
+  }
+  const baglam = k.match(BAGLAM)
+  if (baglam) {
+    if (baglam[1] === undefined) return m.baglamDurum(ayar.baglam)
+    const n = Number(baglam[1])
+    if (!Number.isInteger(n) || n < 0 || n > BAGLAM_SINIRI) return m.baglamHata(BAGLAM_SINIRI)
+    await ayarYaz($, ayar, { baglam: n })
+    return m.baglamAyarlandi(n)
   }
   const panel = k.match(PANEL)
   if (panel) return panelKomutu($, ayar, ['kapat', 'off'].includes(panel[1] ?? ''))

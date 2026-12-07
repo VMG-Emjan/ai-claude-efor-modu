@@ -1,6 +1,6 @@
 # Efor Modu
 
-> 🇹🇷 **Türkçe sürüm:** Bu projenin Türkçe belgeli hâli [Releases → Türkçe sürüm](https://github.com/VMG-Emjan/ai-claude-efor-modu/releases/tag/v0.2.1-tr) altında. *(A Turkish-language edition is available under Releases.)*
+> 🇹🇷 **Türkçe sürüm:** Bu projenin Türkçe belgeli hâli [Releases → Türkçe sürüm](https://github.com/VMG-Emjan/ai-claude-efor-modu/releases/tag/v0.3.0-tr) altında. *(A Turkish-language edition is available under Releases.)*
 
 **Effort advisor plugin for Claude Code.** Every time you send a request, it measures
 what the task needs, picks the matching reasoning effort level (Low, Medium, High,
@@ -49,9 +49,21 @@ the background. If Haiku doesn't answer, free local keyword rules produce the sa
 dimensions instantly. Keywords match at word start, so `tax` matches *taxes* but not
 *taxi*, and `auth` no longer matches *author*.
 
-For short follow-ups like "yes, do it", Claude's previous reply is passed as context so
-the classifier rates the work being started, not the two words. Slash commands,
-background notifications and empty prompts are ignored.
+It also reads **the last few turns of the conversation** (3 by default: your last 3
+messages and Claude's last 3 replies, each cut to its last 600 characters), so a short
+follow-up like "yes, do it" is rated by the work it starts, and a repeated request is
+recognised. `/efor context <0-10>` sets how many turns it reads; `0` turns context off.
+More context costs a few hundred extra Haiku input tokens per request and adds no
+noticeable delay. Slash commands, background notifications and empty prompts are
+ignored.
+
+### Retries
+
+When you ask again for something that did not work ("still broken", "same error",
+"hâlâ olmadı", or a request very close to one of your recent messages), the task is
+treated as a **retry**: it needs root-cause work, not the same quick answer. Each retry
+raises the effort one level above the task lock, at least High and at most Extra. Haiku
+flags retries too (`retry` in its answer); the keyword check works even without Haiku.
 
 ### Task lock
 
@@ -132,11 +144,12 @@ tokens are not counted, since effort does not change them.
 | `/efor rule …` | Folder and keyword rules |
 | `/efor stats` | Token savings and level distribution |
 | `/efor pane` · `/efor pane off` | Opens / closes the effort pane |
+| `/efor context <0-10>` | How many previous turns the classifier reads (default 3, 0 off) |
 | `/efor lang en` · `/efor lang tr` | Interface language (English by default) |
 | `/efor <task description>` | Which effort fits that task, e.g. `/efor review the lease contract` |
 
 Every command also has a Turkish form: `aç`, `kapat`, `sor`, `öneri`, `oto`, `yerel`,
-`oto-model aç`, `kural`, `istatistik`, `panel`, `dil`.
+`oto-model aç`, `kural`, `istatistik`, `panel`, `dil`, `baglam`.
 
 The banner's switch button runs Claude Code's own `/effort <level>` command, which in
 the terminal also saves the level as that model's default (except Max). If `/effort`
