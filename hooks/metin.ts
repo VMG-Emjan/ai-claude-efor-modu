@@ -1,0 +1,301 @@
+import type { Dil, ModelAile, Seviye, TurKaydi } from '../types'
+import { kisa } from './istatistik'
+import type { Kural } from './kurallar'
+
+/** Seviyelerin Türkçe ekleriyle yazımı ("Low'a geç", "Max'ta kalmışsın", "High'lık iş"). */
+export const AD: Record<Seviye, { ad: string; a: string; da: string; lik: string }> = {
+  low: { ad: 'Low', a: "Low'a", da: "Low'da", lik: "Low'luk" },
+  medium: { ad: 'Medium', a: "Medium'a", da: "Medium'da", lik: "Medium'luk" },
+  high: { ad: 'High', a: "High'a", da: "High'da", lik: "High'lık" },
+  xhigh: { ad: 'Extra', a: "Extra'ya", da: "Extra'da", lik: "Extra'lık" },
+  max: { ad: 'Max', a: "Max'a", da: "Max'ta", lik: "Max'lık" },
+}
+
+const MODEL: Record<ModelAile, { ad: string; a: string }> = {
+  haiku: { ad: 'Haiku', a: "Haiku'ya" },
+  sonnet: { ad: 'Sonnet', a: "Sonnet'e" },
+  opus: { ad: 'Opus', a: "Opus'a" },
+}
+
+export type Mod = 'sor' | 'oneri' | 'oto'
+export type Ayar = {
+  acik: boolean
+  mod: Mod
+  yontem: 'model' | 'yerel'
+  dil: Dil
+  modelOto: boolean
+  panel: boolean
+}
+
+export type OturumOzeti = {
+  tur: number
+  cikti: number
+  tasarruf: number
+  oneriler: number
+  kabul: number
+  haiku: number
+}
+
+const MOD_ADI: Record<Dil, Record<Mod, string>> = {
+  tr: { sor: 'sor', oneri: 'öneri', oto: 'oto' },
+  en: { sor: 'ask', oneri: 'suggest', oto: 'auto' },
+}
+
+const kuralYazi: Record<Dil, (k: Kural) => string> = {
+  tr: k =>
+    `${k.tur === 'klasor' ? 'klasör' : 'kelime'} "${k.yazilan}" → ${k.sinir === 'min' ? 'en az' : 'en fazla'} ${AD[k.seviye].ad}`,
+  en: k =>
+    `${k.tur === 'klasor' ? 'folder' : 'word'} "${k.yazilan}" → ${k.sinir === 'min' ? 'at least' : 'at most'} ${AD[k.seviye].ad}`,
+}
+
+export const kuralSatiri = (dil: Dil, k: Kural): string => `${k.id}. ${kuralYazi[dil](k)}`
+
+const yardimSatirlari = (ust: string[], komutlar: string[]): string =>
+  [...ust.filter(Boolean), '', ...komutlar].join('\n')
+
+const tr = {
+  ad: (s: Seviye) => AD[s].ad,
+  modelAd: (m: ModelAile) => MODEL[m].ad,
+  baslik: (a: Ayar) =>
+    `⚡ Efor modu açık${a.mod === 'sor' ? '' : ` · ${MOD_ADI.tr[a.mod]}`}${a.yontem === 'yerel' ? ' · yerel' : ''}${a.modelOto ? ' · oto model' : ''}`,
+  uyumsuz: (t: Seviye, m: Seviye) => `Bu iş ${AD[t].lik} — sen ${AD[m].da} kalmışsın.`,
+  faydaAsagi: 'Düşük efor daha hızlı biter ve daha az token harcar.',
+  faydaYukari: 'Yüksek efor işi birkaç kez kontrol ederek yapar.',
+  gecButon: (t: Seviye, asagi: boolean) => `${AD[t].a} ${asagi ? 'geç' : 'çık'}`,
+  gizle: 'Gizle',
+  otoBanner: (t: Seviye, m: Seviye) => `Bu tur ${AD[t].da} çalışıyor; senin ayarın ${AD[m].ad}.`,
+  gecildi: (t: Seviye) => `Efor ${AD[t].a} alındı. Sonraki mesajlarda geçerli.`,
+  modelOneri: (hedef: ModelAile, yukari: boolean) =>
+    yukari
+      ? `Bu iş daha güçlü bir model ister: ${MODEL[hedef].ad}.`
+      : `${MODEL[hedef].ad} bu iş için yeterli.`,
+  modelButon: (hedef: ModelAile) => `${MODEL[hedef].a} geç`,
+  modelUygulandi: (hedef: ModelAile) => `Bu iş ${MODEL[hedef].ad} ile çalışıyor (oto model).`,
+  soru: (t: Seviye, gerekce: string) =>
+    `Bu iş ${AD[t].lik}${gerekce ? ` (${gerekce})` : ''}. Hangi eforla yapayım?`,
+  evet: (t: Seviye) => `${AD[t].ad} ile yap (önerilen)`,
+  hayir: (m: Seviye) => `${AD[m].ad} ile devam et`,
+  sorma: 'Bu oturumda bir daha sorma',
+  soruBasligi: 'Efor',
+  durumTur: (t: Seviye) => `⚡ Efor modu: bu tur ${AD[t].ad}`,
+  durumMevcut: (m: Seviye) => `⚡ Efor modu: ${AD[m].ad}`,
+  durumOto: (t: Seviye) => `⚡ Efor modu · oto: bu tur ${AD[t].ad}`,
+  durumUyumsuz: (t: Seviye, m: Seviye) => `⚡ Efor modu: bu iş ${AD[t].lik}, sen ${AD[m].da}sın`,
+  durumUygun: (m: Seviye) => `⚡ Efor modu: ${AD[m].ad} bu iş için uygun`,
+  turUygun: (k: TurKaydi, alt: { seviye: Seviye; token: number }) =>
+    `⚡ ${AD[k.kullanilan].ad} uygundu · ${kisa(k.cikti)} token; ${AD[alt.seviye].da} ~${kisa(alt.token)} olurdu`,
+  turKazanc: (k: TurKaydi) =>
+    `⚡ ${AD[k.kullanilan].ad} ile ~${kisa(k.fark)} token kazandın (${AD[k.baz].da} ~${kisa(k.cikti + k.fark)} olurdu)`,
+  turFazla: (k: TurKaydi) =>
+    `⚡ ${AD[k.kullanilan].ad} bu işe ~${kisa(-k.fark)} fazla token harcadı; işin gereği`,
+  effortCalismadi: (t: Seviye) =>
+    `/effort çalıştırılamadı; ${AD[t].ad} bu oturumda efor modu üzerinden uygulanacak.`,
+  modelCalismadi: (m: ModelAile) => `/model çalıştırılamadı; ${MODEL[m].a} elle geçebilirsin.`,
+  yardim: (a: Ayar, mevcut: Seviye | undefined, kilit: Seviye | undefined, sorma: boolean) =>
+    yardimSatirlari(
+      [
+        `⚡ Efor modu ${a.acik ? 'AÇIK' : 'KAPALI'} · ${MOD_ADI.tr[a.mod]}${sorma && a.mod === 'sor' ? ' (bu oturumda sormuyor)' : ''} · sınıflandırma: ${a.yontem === 'yerel' ? 'yerel kurallar' : 'Haiku'} · oto model: ${a.modelOto ? 'açık' : 'kapalı'}`,
+        mevcut ? `Şu anki efor: ${AD[mevcut].ad}` : 'Şu anki efor: ilk mesajdan sonra görünür',
+        kilit ? `Süren iş kilidi: en az ${AD[kilit].ad}` : '',
+      ],
+      [
+        '/efor aç · /efor kapat',
+        '/efor sor: efor uymazsa iş başlamadan sorar (varsayılan)',
+        '/efor öneri: yalnızca öneri şeridi gösterir, sormaz',
+        '/efor oto: önerilen eforu her tura kendisi uygular (Max yerine en fazla Extra)',
+        '/efor yerel · /efor model: sınıflandırmayı yerel kurallarla ya da Haiku ile yapar',
+        '/efor oto-model aç · kapat: modeli de güvenli durumlarda kendisi seçer',
+        '/efor kural: klasör ve kelime kuralları',
+        '/efor istatistik: token kazancı ve dağılım',
+        '/efor panel: ajanları ve eforlarını gösteren paneli açar',
+        '/efor dil en · /efor dil tr: arayüz dili',
+        '/efor <iş tarifi>: o iş için hangi eforun uygun olduğunu söyler',
+      ],
+    ),
+  acildi: 'Efor modu açıldı. Her isteğinde eforun uygun mu diye bakacağım.',
+  kapandi: 'Efor modu kapatıldı. Tekrar açmak için: /efor aç',
+  otoAcik:
+    'Oto mod açık: önerilen efor her tura kendiliğinden uygulanır (en fazla Extra). Kayıtlı efor ayarın değişmez.',
+  sorAcik: 'Sor modu açık: efor işe uymazsa iş başlamadan hangi eforla yapacağımı sorarım.',
+  oneriAcik: 'Öneri modu açık: uygun olmayan eforda istem kutusunun üstünde öneri çıkar.',
+  yerelAcik: 'Sınıflandırma artık ücretsiz yerel kurallarla yapılıyor (Haiku çağrılmaz).',
+  modelAcik: 'Sınıflandırma artık Haiku ile yapılıyor (her istekte küçük bir çağrı).',
+  modelOtoAcik:
+    "Oto model açık. Güçlü model gereken işlerde yükseltir; yalnız Haiku emin olduğunda, yeni ve risksiz işlerde en fazla Sonnet'e düşürür. Bir işin ortasında model değiştirmez, alt ajanlara dokunmaz.",
+  modelOtoKapali: 'Oto model kapalı. Model önerileri yalnız gösterilir.',
+  dilAyarlandi: 'Arayüz dili: Türkçe.',
+  panelAcildi: 'Efor paneli açıldı. Sonraki oturumlarda da açılır; kapatmak için: /efor panel kapat',
+  panelBekliyor: (neden: string) => `Panel şimdilik açılamadı (${neden}); yer açılınca görünür.`,
+  panelKapandi: 'Efor paneli kapatıldı.',
+  oneriSonucu: (t: Seviye, gerekce: string, mevcut: Seviye | undefined, kural?: Kural) =>
+    [
+      `Önerilen efor: ${AD[t].ad}${gerekce ? ` (${gerekce})` : ''}`,
+      kural ? `Kural uygulandı: ${kuralYazi.tr(kural)}` : '',
+      mevcut ? `Şu anki efor: ${AD[mevcut].ad}${mevcut === t ? ', uygun.' : ''}` : '',
+      mevcut === t ? '' : `Geçmek için: /effort ${t}`,
+    ]
+      .filter(Boolean)
+      .join('\n'),
+  kuralYardim: [
+    'Kurallar:',
+    '/efor kural ekle klasör "Tekla MCP" en-az high',
+    '/efor kural ekle kelime sözleşme en-az high',
+    '/efor kural ekle klasör Katalog en-fazla medium',
+    '/efor kural liste · /efor kural sil <no>',
+    'Klasör kuralı oturumun çalıştığı klasörün yolunda, kelime kuralı isteğin metninde arar. Seviyeler: low, medium, high, extra, max.',
+  ].join('\n'),
+  kuralEklendi: (k: Kural) => `Kural ${k.id} eklendi: ${kuralYazi.tr(k)}`,
+  kuralBicim: 'Kural anlaşılmadı. Örnek: /efor kural ekle klasör "Tekla MCP" en-az high',
+  kuralSeviye: (liste: string) => `Seviye tanınmadı. Kullanılabilenler: ${liste}`,
+  kuralDolu: (n: number) => `En fazla ${n} kural tutulur. Önce birini silin: /efor kural sil <no>`,
+  kuralYok: 'Henüz kural yok. Eklemek için: /efor kural ekle klasör "<klasör>" en-az high',
+  kuralListeBasligi: 'Kurallar:',
+  kuralSilindi: (id: number) => `Kural ${id} silindi.`,
+  kuralBulunamadi: (id: string) => `Kural ${id} bulunamadı.`,
+  istatistik: (o: OturumOzeti, toplam: { tur: number; tasarruf: number }, grafik: string[]) =>
+    [
+      `⚡ Bu oturum: ${o.tur} tur · ${kisa(o.cikti)} çıktı token'ı · tahmini ${o.tasarruf >= 0 ? 'kazanç' : 'fazladan'} ~${kisa(Math.abs(o.tasarruf))}`,
+      `Öneriler: ${o.oneriler} · kabul edilen: ${o.kabul} · Haiku çağrısı: ${o.haiku}`,
+      `Tüm oturumlar: ${toplam.tur} tur · tahmini ${toplam.tasarruf >= 0 ? 'kazanç' : 'fazladan'} ~${kisa(Math.abs(toplam.tasarruf))}`,
+      '',
+      'Turların eforu:',
+      ...grafik,
+      '',
+      "Tahmin, eforun çıktı token'ına kaba etkisine dayanır (Max ≈ 4×Medium). Grafik için: /efor panel",
+    ].join('\n'),
+  panelAna: 'Ana sohbet',
+  panelAjanlar: 'Ajanlar',
+  panelAjanYok: 'Bu oturumda alt ajan çalışmadı.',
+  panelTasarruf: 'Token',
+  panelKilit: (s: Seviye) => `İş kilidi: en az ${AD[s].ad}`,
+  panelOneri: (s: Seviye) => `öneri ${AD[s].ad}`,
+  panelGrafikAlt: 'Son turlar: gri efor modu olmasa (tahmini), turuncu gerçek harcama.',
+  durumAdi: { calisiyor: 'çalışıyor', bitti: 'bitti', hata: 'hata', durdu: 'durdu' } as Record<
+    'calisiyor' | 'bitti' | 'hata' | 'durdu',
+    string
+  >,
+}
+
+type Metin = typeof tr
+
+const en: Metin = {
+  ad: (s: Seviye) => AD[s].ad,
+  modelAd: (m: ModelAile) => MODEL[m].ad,
+  baslik: (a: Ayar) =>
+    `⚡ Effort mode on${a.mod === 'sor' ? '' : ` · ${MOD_ADI.en[a.mod]}`}${a.yontem === 'yerel' ? ' · local' : ''}${a.modelOto ? ' · auto model' : ''}`,
+  uyumsuz: (t: Seviye, m: Seviye) => `This is a ${AD[t].ad} task — you're on ${AD[m].ad}.`,
+  faydaAsagi: 'Lower effort finishes faster and spends fewer tokens.',
+  faydaYukari: 'Higher effort checks the work several times.',
+  gecButon: (t: Seviye) => `Switch to ${AD[t].ad}`,
+  gizle: 'Hide',
+  otoBanner: (t: Seviye, m: Seviye) => `This turn runs on ${AD[t].ad}; your setting is ${AD[m].ad}.`,
+  gecildi: (t: Seviye) => `Effort set to ${AD[t].ad}. Applies from your next message.`,
+  modelOneri: (hedef: ModelAile, yukari: boolean) =>
+    yukari
+      ? `This task needs a stronger model: ${MODEL[hedef].ad}.`
+      : `${MODEL[hedef].ad} is enough for this task.`,
+  modelButon: (hedef: ModelAile) => `Switch to ${MODEL[hedef].ad}`,
+  modelUygulandi: (hedef: ModelAile) => `This task runs on ${MODEL[hedef].ad} (auto model).`,
+  soru: (t: Seviye, gerekce: string) =>
+    `This is a ${AD[t].ad} task${gerekce ? ` (${gerekce})` : ''}. Which effort should I use?`,
+  evet: (t: Seviye) => `Use ${AD[t].ad} (recommended)`,
+  hayir: (m: Seviye) => `Keep ${AD[m].ad}`,
+  sorma: "Don't ask again this session",
+  soruBasligi: 'Effort',
+  durumTur: (t: Seviye) => `⚡ Effort mode: this turn ${AD[t].ad}`,
+  durumMevcut: (m: Seviye) => `⚡ Effort mode: ${AD[m].ad}`,
+  durumOto: (t: Seviye) => `⚡ Effort mode · auto: this turn ${AD[t].ad}`,
+  durumUyumsuz: (t: Seviye, m: Seviye) => `⚡ Effort mode: ${AD[t].ad} task, you're on ${AD[m].ad}`,
+  durumUygun: (m: Seviye) => `⚡ Effort mode: ${AD[m].ad} fits this task`,
+  turUygun: (k: TurKaydi, alt: { seviye: Seviye; token: number }) =>
+    `⚡ ${AD[k.kullanilan].ad} fit · ${kisa(k.cikti)} tokens; ${AD[alt.seviye].ad} would be ~${kisa(alt.token)}`,
+  turKazanc: (k: TurKaydi) =>
+    `⚡ ${AD[k.kullanilan].ad} saved ~${kisa(k.fark)} tokens (${AD[k.baz].ad} would be ~${kisa(k.cikti + k.fark)})`,
+  turFazla: (k: TurKaydi) =>
+    `⚡ ${AD[k.kullanilan].ad} used ~${kisa(-k.fark)} extra tokens; the task needed it`,
+  effortCalismadi: (t: Seviye) =>
+    `/effort could not run; effort mode will apply ${AD[t].ad} for this session.`,
+  modelCalismadi: (m: ModelAile) => `/model could not run; switch to ${MODEL[m].ad} yourself.`,
+  yardim: (a: Ayar, mevcut: Seviye | undefined, kilit: Seviye | undefined, sorma: boolean) =>
+    yardimSatirlari(
+      [
+        `⚡ Effort mode ${a.acik ? 'ON' : 'OFF'} · ${MOD_ADI.en[a.mod]}${sorma && a.mod === 'sor' ? ' (not asking this session)' : ''} · classifier: ${a.yontem === 'yerel' ? 'local rules' : 'Haiku'} · auto model: ${a.modelOto ? 'on' : 'off'}`,
+        mevcut ? `Current effort: ${AD[mevcut].ad}` : 'Current effort: shown after your first message',
+        kilit ? `Task lock: at least ${AD[kilit].ad}` : '',
+      ],
+      [
+        '/efor on · /efor off',
+        '/efor ask: asks before the turn when the effort does not fit (default)',
+        '/efor suggest: only shows the suggestion banner',
+        '/efor auto: applies the recommended effort to each turn (at most Extra)',
+        '/efor local · /efor model: classify with local rules or with Haiku',
+        '/efor auto-model on · off: also picks the model when it is safe',
+        '/efor rule: folder and keyword rules',
+        '/efor stats: token savings and distribution',
+        '/efor pane: opens the pane with agents and their effort',
+        '/efor lang en · /efor lang tr: interface language',
+        '/efor <task description>: tells you which effort fits that task',
+      ],
+    ),
+  acildi: 'Effort mode on. I will check your effort on every request.',
+  kapandi: 'Effort mode off. Turn it back on with: /efor on',
+  otoAcik:
+    'Auto mode on: the recommended effort is applied to each turn (at most Extra). Your saved effort setting does not change.',
+  sorAcik: 'Ask mode on: if the effort does not fit, I ask before the turn starts.',
+  oneriAcik: 'Suggest mode on: a banner above the prompt shows when the effort does not fit.',
+  yerelAcik: 'Classification now uses free local rules (no Haiku call).',
+  modelAcik: 'Classification now uses Haiku (one small call per request).',
+  modelOtoAcik:
+    'Auto model on. It upgrades for tasks that need a stronger model; it only downgrades, to Sonnet at most, for new low-risk tasks Haiku is sure about. It never switches mid-task and never touches subagents.',
+  modelOtoKapali: 'Auto model off. Model suggestions are only shown.',
+  dilAyarlandi: 'Interface language: English.',
+  panelAcildi: 'Effort pane opened. It reopens in later sessions; close it with: /efor pane off',
+  panelBekliyor: (neden: string) => `The pane could not open yet (${neden}); it shows once there is room.`,
+  panelKapandi: 'Effort pane closed.',
+  oneriSonucu: (t: Seviye, gerekce: string, mevcut: Seviye | undefined, kural?: Kural) =>
+    [
+      `Recommended effort: ${AD[t].ad}${gerekce ? ` (${gerekce})` : ''}`,
+      kural ? `Rule applied: ${kuralYazi.en(kural)}` : '',
+      mevcut ? `Current effort: ${AD[mevcut].ad}${mevcut === t ? ', fits.' : ''}` : '',
+      mevcut === t ? '' : `To switch: /effort ${t}`,
+    ]
+      .filter(Boolean)
+      .join('\n'),
+  kuralYardim: [
+    'Rules:',
+    '/efor rule add folder "Tekla MCP" at-least high',
+    '/efor rule add word contract at-least high',
+    '/efor rule add folder Catalog at-most medium',
+    '/efor rule list · /efor rule remove <no>',
+    "A folder rule matches the session's working folder path, a word rule the request text. Levels: low, medium, high, extra, max.",
+  ].join('\n'),
+  kuralEklendi: (k: Kural) => `Rule ${k.id} added: ${kuralYazi.en(k)}`,
+  kuralBicim: 'Rule not understood. Example: /efor rule add folder "Tekla MCP" at-least high',
+  kuralSeviye: (liste: string) => `Unknown level. Available: ${liste}`,
+  kuralDolu: (n: number) => `At most ${n} rules are kept. Remove one first: /efor rule remove <no>`,
+  kuralYok: 'No rules yet. Add one with: /efor rule add folder "<folder>" at-least high',
+  kuralListeBasligi: 'Rules:',
+  kuralSilindi: (id: number) => `Rule ${id} removed.`,
+  kuralBulunamadi: (id: string) => `Rule ${id} not found.`,
+  istatistik: (o: OturumOzeti, toplam: { tur: number; tasarruf: number }, grafik: string[]) =>
+    [
+      `⚡ This session: ${o.tur} turns · ${kisa(o.cikti)} output tokens · est. ${o.tasarruf >= 0 ? 'saved' : 'extra'} ~${kisa(Math.abs(o.tasarruf))}`,
+      `Suggestions: ${o.oneriler} · accepted: ${o.kabul} · Haiku calls: ${o.haiku}`,
+      `All sessions: ${toplam.tur} turns · est. ${toplam.tasarruf >= 0 ? 'saved' : 'extra'} ~${kisa(Math.abs(toplam.tasarruf))}`,
+      '',
+      'Effort of each turn:',
+      ...grafik,
+      '',
+      'Estimates use the rough effect of effort on output tokens (Max ≈ 4×Medium). For the chart: /efor pane',
+    ].join('\n'),
+  panelAna: 'Main chat',
+  panelAjanlar: 'Agents',
+  panelAjanYok: 'No subagents ran in this session.',
+  panelTasarruf: 'Tokens',
+  panelKilit: (s: Seviye) => `Task lock: at least ${AD[s].ad}`,
+  panelOneri: (s: Seviye) => `suggested ${AD[s].ad}`,
+  panelGrafikAlt: 'Recent turns: grey without effort mode (est.), orange actual.',
+  durumAdi: { calisiyor: 'running', bitti: 'done', hata: 'failed', durdu: 'stopped' },
+}
+
+export const METIN: Record<Dil, Metin> = { tr, en }

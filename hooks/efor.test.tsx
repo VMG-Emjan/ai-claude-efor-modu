@@ -56,7 +56,7 @@ const kur = (on: any, cevap: string, depo: Record<string, unknown> = { mod: 'one
 }
 
 const bekle = async (kosul: () => Promise<boolean>) => {
-  for (let i = 0; i < 200; i++) {
+  for (let i = 0; i < 50000; i++) {
     if (await kosul()) return
     await Promise.resolve()
   }

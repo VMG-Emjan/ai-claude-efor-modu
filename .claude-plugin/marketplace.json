@@ -1,0 +1,11 @@
+{
+  "name": "ai-claude-efor-modu",
+  "owner": { "name": "VMG-Emjan" },
+  "plugins": [
+    {
+      "name": "efor-modu",
+      "source": "./",
+      "description": "Suggests, asks or applies the right effort level (and optionally model) for every request; task lock, rules, savings chart and agent pane."
+    }
+  ]
+}
