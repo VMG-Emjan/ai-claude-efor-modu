@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.0
+
+- **Conversation context setting:** the classifier reads the last N turns (your
+  messages and Claude's replies, each cut to 600 characters). Default 3;
+  `/efor context <0-10>` changes it, `0` turns it off. Before, only Claude's last
+  reply was read.
+- **Retry detection:** asking again for something that did not work ("still broken",
+  "hâlâ olmadı", or a request close to a recent one) raises the effort one level above
+  the task lock each time, at least High and at most Extra. Haiku also reports `retry`.
+- Turkish circumflex letters (â, î, û) are normalised, so "hâlâ" matches like "hala".
+
 ## 0.2.1
 
 - The interface is now English by default; `/efor lang tr` switches to Turkish.

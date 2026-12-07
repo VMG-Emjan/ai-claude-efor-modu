@@ -10,13 +10,16 @@ import { PANE } from './panel'
 import { sade } from './siniflandir'
 
 export const STORE_TOPLAM = 'toplam'
+/** Sınıflandırmaya bağlam olarak giden önceki tur sayısı (her turda bir kullanıcı, bir Claude mesajı). */
+export const BAGLAM_VARSAYILAN = 3
+export const BAGLAM_SINIRI = 10
 
 // ---------------------------------------------------------------- ayarlar
 
-/** Kalıcı ayarlar ($.store, oturumlar arası). Varsayılan: açık, sor modu, Haiku, İngilizce arayüz. */
+/** Kalıcı ayarlar ($.store, oturumlar arası). Varsayılan: açık, sor modu, Haiku, İngilizce arayüz, 3 tur bağlam. */
 export async function ayarOku($: EngineInterface): Promise<Ayar> {
-  const [acik, mod, yontem, dil, modelOto, panel] = await Promise.all(
-    ['acik', 'mod', 'yontem', 'dil', 'modelOto', 'panel'].map(k => $.store.get(k)),
+  const [acik, mod, yontem, dil, modelOto, panel, baglam] = await Promise.all(
+    ['acik', 'mod', 'yontem', 'dil', 'modelOto', 'panel', 'baglam'].map(k => $.store.get(k)),
   )
   return {
     acik: acik !== false,
@@ -25,6 +28,10 @@ export async function ayarOku($: EngineInterface): Promise<Ayar> {
     dil: dil === 'tr' ? 'tr' : 'en',
     modelOto: modelOto === true,
     panel: panel === true,
+    baglam:
+      typeof baglam === 'number' && Number.isInteger(baglam) && baglam >= 0 && baglam <= BAGLAM_SINIRI
+        ? baglam
+        : BAGLAM_VARSAYILAN,
   }
 }
 

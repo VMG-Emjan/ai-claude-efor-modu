@@ -25,6 +25,8 @@ export type Ayar = {
   dil: Dil
   modelOto: boolean
   panel: boolean
+  /** Bağlam olarak okunan önceki tur sayısı (0 kapalı). */
+  baglam: number
 }
 
 export type OturumOzeti = {
@@ -94,7 +96,7 @@ const tr = {
   yardim: (a: Ayar, mevcut: Seviye | undefined, kilit: Seviye | undefined, sorma: boolean) =>
     yardimSatirlari(
       [
-        `⚡ Efor modu ${a.acik ? 'AÇIK' : 'KAPALI'} · ${MOD_ADI.tr[a.mod]}${sorma && a.mod === 'sor' ? ' (bu oturumda sormuyor)' : ''} · sınıflandırma: ${a.yontem === 'yerel' ? 'yerel kurallar' : 'Haiku'} · oto model: ${a.modelOto ? 'açık' : 'kapalı'}`,
+        `⚡ Efor modu ${a.acik ? 'AÇIK' : 'KAPALI'} · ${MOD_ADI.tr[a.mod]}${sorma && a.mod === 'sor' ? ' (bu oturumda sormuyor)' : ''} · sınıflandırma: ${a.yontem === 'yerel' ? 'yerel kurallar' : 'Haiku'} · oto model: ${a.modelOto ? 'açık' : 'kapalı'} · bağlam: ${a.baglam} tur`,
         mevcut ? `Şu anki efor: ${AD[mevcut].ad}` : 'Şu anki efor: ilk mesajdan sonra görünür',
         kilit ? `Süren iş kilidi: en az ${AD[kilit].ad}` : '',
       ],
@@ -105,6 +107,7 @@ const tr = {
         '/efor oto: önerilen eforu her tura kendisi uygular (Max yerine en fazla Extra)',
         '/efor yerel · /efor model: sınıflandırmayı yerel kurallarla ya da Haiku ile yapar',
         '/efor oto-model aç · kapat: modeli de güvenli durumlarda kendisi seçer',
+        '/efor baglam <0-10>: kaç önceki mesaj turunu okusun (varsayılan 3, 0 kapalı)',
         '/efor kural: klasör ve kelime kuralları',
         '/efor istatistik: token kazancı ve dağılım',
         '/efor panel: ajanları ve eforlarını gösteren paneli açar',
@@ -124,6 +127,12 @@ const tr = {
     "Oto model açık. Güçlü model gereken işlerde yükseltir; yalnız Haiku emin olduğunda, yeni ve risksiz işlerde en fazla Sonnet'e düşürür. Bir işin ortasında model değiştirmez, alt ajanlara dokunmaz.",
   modelOtoKapali: 'Oto model kapalı. Model önerileri yalnız gösterilir.',
   dilAyarlandi: 'Arayüz dili: Türkçe.',
+  baglamAyarlandi: (n: number) =>
+    n === 0
+      ? 'Bağlam kapalı: yalnız yeni mesaj okunur (tekrar tespiti de yalnız mesajın sözlerine bakar).'
+      : `Bağlam: son ${n} tur okunur (${n} kullanıcı mesajı ve ${n} Claude cevabı, her biri 600 karaktere kırpılır).`,
+  baglamDurum: (n: number) => `Bağlam: son ${n} tur. Değiştirmek için: /efor baglam <0-10>`,
+  baglamHata: (ust: number) => `Bağlam 0 ile ${ust} arasında bir tam sayı olmalı. Örnek: /efor baglam 3`,
   panelAcildi: 'Efor paneli açıldı. Sonraki oturumlarda da açılır; kapatmak için: /efor panel kapat',
   panelBekliyor: (neden: string) => `Panel şimdilik açılamadı (${neden}); yer açılınca görünür.`,
   panelKapandi: 'Efor paneli kapatıldı.',
@@ -219,7 +228,7 @@ const en: Metin = {
   yardim: (a: Ayar, mevcut: Seviye | undefined, kilit: Seviye | undefined, sorma: boolean) =>
     yardimSatirlari(
       [
-        `⚡ Effort mode ${a.acik ? 'ON' : 'OFF'} · ${MOD_ADI.en[a.mod]}${sorma && a.mod === 'sor' ? ' (not asking this session)' : ''} · classifier: ${a.yontem === 'yerel' ? 'local rules' : 'Haiku'} · auto model: ${a.modelOto ? 'on' : 'off'}`,
+        `⚡ Effort mode ${a.acik ? 'ON' : 'OFF'} · ${MOD_ADI.en[a.mod]}${sorma && a.mod === 'sor' ? ' (not asking this session)' : ''} · classifier: ${a.yontem === 'yerel' ? 'local rules' : 'Haiku'} · auto model: ${a.modelOto ? 'on' : 'off'} · context: ${a.baglam} turns`,
         mevcut ? `Current effort: ${AD[mevcut].ad}` : 'Current effort: shown after your first message',
         kilit ? `Task lock: at least ${AD[kilit].ad}` : '',
       ],
@@ -230,6 +239,7 @@ const en: Metin = {
         '/efor auto: applies the recommended effort to each turn (at most Extra)',
         '/efor local · /efor model: classify with local rules or with Haiku',
         '/efor auto-model on · off: also picks the model when it is safe',
+        '/efor context <0-10>: how many previous turns to read (default 3, 0 off)',
         '/efor rule: folder and keyword rules',
         '/efor stats: token savings and distribution',
         '/efor pane: opens the pane with agents and their effort',
@@ -249,6 +259,12 @@ const en: Metin = {
     'Auto model on. It upgrades for tasks that need a stronger model; it only downgrades, to Sonnet at most, for new low-risk tasks Haiku is sure about. It never switches mid-task and never touches subagents.',
   modelOtoKapali: 'Auto model off. Model suggestions are only shown.',
   dilAyarlandi: 'Interface language: English.',
+  baglamAyarlandi: (n: number) =>
+    n === 0
+      ? 'Context off: only the new message is read (retry detection then looks only at its words).'
+      : `Context: the last ${n} turns are read (${n} of your messages and ${n} Claude replies, each cut to 600 characters).`,
+  baglamDurum: (n: number) => `Context: last ${n} turns. To change: /efor context <0-10>`,
+  baglamHata: (ust: number) => `Context must be a whole number from 0 to ${ust}. Example: /efor context 3`,
   panelAcildi: 'Effort pane opened. It reopens in later sessions; close it with: /efor pane off',
   panelBekliyor: (neden: string) => `The pane could not open yet (${neden}); it shows once there is room.`,
   panelKapandi: 'Effort pane closed.',

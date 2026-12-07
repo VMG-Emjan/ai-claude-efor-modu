@@ -4,7 +4,16 @@ import { bosIstatistik, fark, svgGrafik, turEkle, turKaydi } from './istatistik'
 import { kuralCoz, kurallariUygula } from './kurallar'
 import type { Kural } from './kurallar'
 import { devamModeli, modelKarari } from './model'
-import { cevabiCoz, seviyeHesapla, yerelSiniflandir, yerelYeniIs } from './siniflandir'
+import {
+  baglamYaz,
+  benzerlik,
+  cevabiCoz,
+  seviyeHesapla,
+  tekrarMi,
+  tekrarSeviyesi,
+  yerelSiniflandir,
+  yerelYeniIs,
+} from './siniflandir'
 import type { Boyutlar, Tavsiye } from './siniflandir'
 
 // ---------------------------------------------------------------- ortak kurulum
@@ -63,7 +72,7 @@ const kur = (
   on: any,
   cevaplar: string[],
   depo: Record<string, unknown> = {},
-  secenekler: { secim?: number; cwd?: string } = {},
+  secenekler: { secim?: number; cwd?: string; mesajlar?: { role: string; text: string }[] } = {},
 ) => {
   mock.store(on, { dil: 'tr', ...depo })
   mock.clock(on)
@@ -79,7 +88,9 @@ const kur = (
   })
   on('command.register', (_: unknown, e: { name: string }) => ({ value: { command: e.name } }))
   on('session.messages', () => ({
-    value: [{ role: 'assistant', text: 'Raporu hazırladım, istersen tabloya da dökerim.', toolUses: [] }],
+    value: (
+      secenekler.mesajlar ?? [{ role: 'assistant', text: 'Raporu hazırladım, istersen tabloya da dökerim.' }]
+    ).map(m => ({ ...m, toolUses: [] })),
   }))
   on('session.cwd', () => ({ value: secenekler.cwd ?? 'C:/Users/u/Desktop/Proje' }))
   on('ui.status', (_: unknown, e: unknown) => {
@@ -592,4 +603,88 @@ test('arayüz varsayılan olarak İngilizcedir, /efor dil tr Türkçeye çevirir
   expect((await $.command.run(efor(''))).text).toContain('Effort mode ON')
   expect((await $.command.run(efor('lang tr'))).text).toBe('Arayüz dili: Türkçe.')
   expect((await $.command.run(efor(''))).text).toContain('Efor modu AÇIK')
+})
+
+// ---------------------------------------------------------------- 10. bağlam ayarı ve tekrar tespiti
+
+const GECMIS = [
+  { role: 'user', text: 'eski istek bir' },
+  { role: 'assistant', text: 'eski cevap bir' },
+  { role: 'user', text: 'Login formundaki hata mesajını düzelt' },
+  { role: 'assistant', text: 'Hata mesajını düzelttim, form artık doğru uyarıyı gösteriyor.' },
+  { role: 'user', text: 'kaydet butonunu da mavi yap' },
+  { role: 'assistant', text: 'Butonu mavi yaptım.' },
+]
+
+test('bağlam ayarı: son N tur okunur, 0 bağlamı kapatır, sınır dışı değer reddedilir', async ($, on) => {
+  const k = kur(on, [boyutlu({})], { baglam: 2 }, { mesajlar: GECMIS })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.prompt.submit(istem('Profil sayfasına bir avatar alanı ekle'))
+  await bekle(() => k.sorular.length === 1)
+  expect(k.sorular[0]).toContain('[user]: Login formundaki hata mesajını düzelt')
+  expect(k.sorular[0]).toContain('[assistant]: Butonu mavi yaptım.')
+  expect(k.sorular[0]).not.toContain('eski istek bir')
+
+  expect((await $.command.run(efor('baglam 0'))).text).toContain('Bağlam kapalı')
+  await $.prompt.submit(istem('Profil sayfasına bir avatar alanı daha ekle'))
+  await bekle(() => k.sorular.length === 2)
+  expect(k.sorular[1]).not.toContain('<context>')
+
+  expect((await $.command.run(efor('baglam 11'))).text).toContain('0 ile 10')
+  expect((await $.command.run(efor('baglam'))).text).toContain('son 0 tur')
+  expect((await $.command.run(efor('baglam 5'))).text).toContain('son 5 tur')
+})
+
+test('bağlam metni her mesajın sonunu tutar ve rolleri yazar', () => {
+  const uzun = 'a'.repeat(700) + 'SON'
+  const metin = baglamYaz([{ rol: 'user', metin: 'kısa' }, { rol: 'assistant', metin: uzun }])
+  expect(metin).toContain('[user]: kısa')
+  expect(metin).toContain('[assistant]: …')
+  expect(metin.endsWith('SON')).toBe(true)
+  expect(metin.length).toBeLessThan(650)
+})
+
+test('tekrar tespiti: tekrar sözleri ve önceki isteğe benzeyen istek', () => {
+  expect(tekrarMi('hâlâ olmadı', [])).toBe(true)
+  expect(tekrarMi('Yine aynı hata çıkıyor', [])).toBe(true)
+  expect(tekrarMi('It still does not work', [])).toBe(true)
+  expect(tekrarMi('same error again', [])).toBe(true)
+  expect(tekrarMi('Login formundaki hata mesajını düzelt lütfen', ['Login formundaki hata mesajını düzelt'])).toBe(true)
+  expect(tekrarMi('Profil sayfasına avatar ekle', ['Login formundaki hata mesajını düzelt'])).toBe(false)
+  expect(tekrarMi('teşekkürler, güzel oldu', [])).toBe(false)
+  expect(benzerlik('a b c', '')).toBe(0)
+  expect(tekrarSeviyesi('low', undefined)).toBe('high')
+  expect(tekrarSeviyesi('medium', 'high')).toBe('xhigh')
+  expect(tekrarSeviyesi('low', 'xhigh')).toBe('xhigh')
+  expect(tekrarSeviyesi('max', 'medium')).toBe('xhigh')
+})
+
+test('düzelmeyen iş tekrar istenince efor her seferinde bir kademe yükselir (en fazla Extra)', async ($, on) => {
+  const k = kur(on, [boyutlu({ why: 'Hata düzeltme' }), DUSUK, DUSUK, DUSUK], { mod: 'oto' }, { mesajlar: GECMIS })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.prompt.submit(istem('Kayıt formuna e-posta doğrulaması ekle'))
+  await adim($, 't1', 0, 'low')
+  expect(k.eforlar[0]).toBe('medium')
+
+  await $.prompt.submit(istem('hâlâ olmadı, yine aynı hata'))
+  await adim($, 't2', 0, 'low')
+  expect(k.eforlar[1]).toBe('high')
+
+  await $.prompt.submit(istem('yine olmadı'))
+  await adim($, 't3', 0, 'low')
+  expect(k.eforlar[2]).toBe('xhigh')
+
+  await $.prompt.submit(istem('hâlâ aynı sorun'))
+  await adim($, 't4', 0, 'low')
+  expect(k.eforlar[3]).toBe('xhigh')
+})
+
+test('Haiku "retry" derse tekrar sözü olmasa da yükseltilir', async ($, on) => {
+  const tekrar = JSON.stringify({ risk: 0, scope: 1, verify: 0, duration: 0, ambiguity: 0, new_task: true, retry: true, why: 'x' })
+  const k = kur(on, [tekrar], { mod: 'oto' })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.prompt.submit(istem('Şu raporu bir daha hazırla bakalım'))
+  await adim($, 't1', 0, 'low')
+  expect(k.eforlar[0]).toBe('high')
+  expect(cevabiCoz(tekrar)?.tekrar).toBe(true)
 })
