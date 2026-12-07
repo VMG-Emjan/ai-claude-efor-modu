@@ -1,8 +1,10 @@
 {
   "name": "efor-modu",
   "version": "0.2.0",
-  "description": "Suggests, asks or applies the right effort level (Low to Max) for every request, keeps a task on one level, and shows the savings; toggle with /efor.",
-  "author": { "name": "VMG-Emjan" },
+  "description": "Her isteğe uygun efor seviyesini (Low–Max) önerir, sorar ya da uygular; bir iş sürerken eforu sabit tutar ve kazancı gösterir. /efor ile açılıp kapanır.",
+  "author": {
+    "name": "VMG-Emjan"
+  },
   "homepage": "https://github.com/VMG-Emjan/ai-claude-efor-modu",
   "types": "./types/index.d.ts"
 }
