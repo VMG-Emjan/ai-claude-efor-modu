@@ -1,6 +1,6 @@
 # Efor Modu
 
-> 🇹🇷 **Türkçe sürüm:** Bu projenin Türkçe belgeli hâli [Releases → Türkçe sürüm](https://github.com/VMG-Emjan/ai-claude-efor-modu/releases/tag/v0.3.0-tr) altında. *(A Turkish-language edition is available under Releases.)*
+> 🇬🇧 **English:** the English edition is on the [`main` branch](https://github.com/VMG-Emjan/ai-claude-efor-modu). *(Bu, Türkçe belgeli sürümdür.)*
 
 **Claude Code için efor danışmanı.** Her isteğini yazdığında işin neye ihtiyaç
 duyduğunu ölçer, uygun düşünme eforunu (Low, Medium, High, Extra, Max) seçer;
@@ -48,21 +48,21 @@ Haiku cevap vermezse ücretsiz yerel anahtar kelime kuralları aynı boyutları 
 üretir. Anahtar kelimeler kelime başından eşleşir: `vergi` *vergiyi* yakalar ama başka
 bir kelimenin ortasındaki eşleşmeleri yakalamaz.
 
-It also reads **the last few turns of the conversation** (3 by default: your last 3
-messages and Claude's last 3 replies, each cut to its last 600 characters), so a short
-follow-up like "yes, do it" is rated by the work it starts, and a repeated request is
-recognised. `/efor context <0-10>` sets how many turns it reads; `0` turns context off.
-More context costs a few hundred extra Haiku input tokens per request and adds no
-noticeable delay. Slash commands, background notifications and empty prompts are
-ignored.
+Sınıflandırıcı **konuşmanın son birkaç turunu** da okur (varsayılan 3: son 3
+mesajın ve Claude'un son 3 cevabı, her biri son 600 karakterine kırpılır). Böylece
+"evet yap" gibi kısa bir devam mesajı başlattığı işe göre değerlendirilir ve tekrar
+edilen bir istek tanınır. `/efor baglam <0-10>` kaç tur okunacağını ayarlar; `0`
+bağlamı kapatır. Daha fazla bağlam istek başına birkaç yüz Haiku girdi token'ı ekler,
+fark edilir bir gecikme yaratmaz. Slash komutları, arka plan bildirimleri ve boş
+istemler değerlendirilmez.
 
-### Retries
+### Tekrar istekler
 
-When you ask again for something that did not work ("still broken", "same error",
-"hâlâ olmadı", or a request very close to one of your recent messages), the task is
-treated as a **retry**: it needs root-cause work, not the same quick answer. Each retry
-raises the effort one level above the task lock, at least High and at most Extra. Haiku
-flags retries too (`retry` in its answer); the keyword check works even without Haiku.
+Düzelmeyen bir şeyi yeniden istediğinde ("hâlâ olmadı", "yine aynı hata", "still
+broken" ya da son mesajlarından birine çok benzeyen bir istek) iş **tekrar** sayılır:
+aynı hızlı cevap değil, kök neden araştırması gerekir. Her tekrar eforu iş kilidinin
+bir kademe üstüne çıkarır; en az High, en fazla Extra. Haiku da tekrarı işaretler
+(cevabındaki `retry`); anahtar kelime denetimi Haiku olmadan da çalışır.
 
 ### İş kilidi
 
@@ -132,20 +132,20 @@ değişmediği için sayılmaz.
 
 | Komut | Ne yapar |
 | --- | --- |
-| `/efor` | Status and commands |
-| `/efor on` · `/efor off` | Turns the mode on / off (remembered across sessions) |
-| `/efor ask` · `/efor suggest` · `/efor auto` | Picks the mode (`ask` also re-enables asking for this session) |
-| `/efor local` · `/efor model` | Classify with free keyword rules / with Haiku (default) |
-| `/efor auto-model on` · `off` | Auto model on / off |
-| `/efor rule …` | Folder and keyword rules |
-| `/efor stats` | Token savings and level distribution |
-| `/efor pane` · `/efor pane off` | Opens / closes the effort pane |
-| `/efor context <0-10>` | How many previous turns the classifier reads (default 3, 0 off) |
-| `/efor lang en` · `/efor lang tr` | Interface language (English by default) |
-| `/efor <task description>` | Which effort fits that task, e.g. `/efor review the lease contract` |
+| `/efor` | Durum ve komutlar |
+| `/efor aç` · `/efor kapat` | Modu açar / kapatır (oturumlar arası hatırlanır) |
+| `/efor sor` · `/efor öneri` · `/efor oto` | Modu seçer (`sor` bu oturumda sormayı da geri açar) |
+| `/efor yerel` · `/efor model` | Ücretsiz anahtar kelime kurallarıyla / Haiku ile sınıflandırır (varsayılan) |
+| `/efor oto-model aç` · `kapat` | Oto model açık / kapalı |
+| `/efor kural …` | Klasör ve kelime kuralları |
+| `/efor istatistik` | Token kazancı ve seviye dağılımı |
+| `/efor panel` · `/efor panel kapat` | Efor panelini açar / kapatır |
+| `/efor baglam <0-10>` | Sınıflandırıcının kaç önceki turu okuyacağı (varsayılan 3, 0 kapalı) |
+| `/efor dil en` · `/efor dil tr` | Arayüz dili (varsayılan İngilizce) |
+| `/efor <iş tarifi>` | O iş için hangi eforun uygun olduğunu söyler, örneğin `/efor kira sözleşmesini incele` |
 
-Every command also has a Turkish form: `aç`, `kapat`, `sor`, `öneri`, `oto`, `yerel`,
-`oto-model aç`, `kural`, `istatistik`, `panel`, `dil`, `baglam`.
+Her komutun İngilizcesi de çalışır: `on`, `off`, `ask`, `suggest`, `auto`, `local`,
+`auto-model on`, `rule`, `stats`, `pane`, `lang`, `context`.
 
 Şeritteki geçiş butonu Claude Code'un kendi `/effort <seviye>` komutunu çalıştırır; bu
 komut terminalde seviyeyi o modelin varsayılanı olarak da kaydeder (Max hariç).
