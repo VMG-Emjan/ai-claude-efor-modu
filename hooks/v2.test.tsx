@@ -65,7 +65,7 @@ const kur = (
   depo: Record<string, unknown> = {},
   secenekler: { secim?: number; cwd?: string } = {},
 ) => {
-  mock.store(on, depo)
+  mock.store(on, { dil: 'tr', ...depo })
   mock.clock(on)
   const k: Kayit = { sorular: [], komutlar: [], eforlar: [], modeller: [], askSorulari: [], durumlar: [] }
   on('model.complete', (_: unknown, e: { prompt: string }) => {
@@ -581,4 +581,15 @@ test('kısa iş istekleri onay sayılmaz: kilit varken "fix" gibi bir istek sın
   await $.prompt.submit(istem('fix'))
   await bekle(() => k.sorular.length === 2)
   expect(k.sorular.length).toBe(2)
+})
+
+test('arayüz varsayılan olarak İngilizcedir, /efor dil tr Türkçeye çevirir', async ($, on) => {
+  mock.store(on, {})
+  on('command.register', (_: unknown, e: { name: string }) => ({ value: { command: e.name } }))
+  on('ui.status', () => ({ value: undefined }))
+  on('session.start', (_: unknown, e: { cwd: string }) => ({ cwd: e.cwd }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  expect((await $.command.run(efor(''))).text).toContain('Effort mode ON')
+  expect((await $.command.run(efor('lang tr'))).text).toBe('Arayüz dili: Türkçe.')
+  expect((await $.command.run(efor(''))).text).toContain('Efor modu AÇIK')
 })

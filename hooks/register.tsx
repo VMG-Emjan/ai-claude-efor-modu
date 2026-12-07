@@ -623,8 +623,8 @@ export const register: Register = on => {
       await $.command.register({
         name: 'efor',
         description:
-          'Efor modu: her isteğe uygun efor seviyesini önerir (aç, kapat, oto, kural, istatistik, panel ya da bir iş tarif et)',
-        argumentHint: '[aç | kapat | oto | kural | istatistik | panel | dil | iş tarifi]',
+          'Effort mode: suggests the right effort for every request (on, off, auto, rule, stats, pane, lang, or describe a task)',
+        argumentHint: '[on | off | auto | rule | stats | pane | lang | task]',
       })
       const ayar = await ayarOku($)
       $.ui.status(ayar.acik ? METIN[ayar.dil].baslik(ayar) : undefined)

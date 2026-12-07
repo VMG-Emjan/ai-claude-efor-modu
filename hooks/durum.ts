@@ -13,7 +13,7 @@ export const STORE_TOPLAM = 'toplam'
 
 // ---------------------------------------------------------------- ayarlar
 
-/** Kalıcı ayarlar ($.store, oturumlar arası). Varsayılan: açık, sor modu, Haiku, Türkçe. */
+/** Kalıcı ayarlar ($.store, oturumlar arası). Varsayılan: açık, sor modu, Haiku, İngilizce arayüz. */
 export async function ayarOku($: EngineInterface): Promise<Ayar> {
   const [acik, mod, yontem, dil, modelOto, panel] = await Promise.all(
     ['acik', 'mod', 'yontem', 'dil', 'modelOto', 'panel'].map(k => $.store.get(k)),
@@ -22,7 +22,7 @@ export async function ayarOku($: EngineInterface): Promise<Ayar> {
     acik: acik !== false,
     mod: mod === 'oto' ? 'oto' : mod === 'oneri' ? 'oneri' : 'sor',
     yontem: yontem === 'yerel' ? 'yerel' : 'model',
-    dil: dil === 'en' ? 'en' : 'tr',
+    dil: dil === 'tr' ? 'tr' : 'en',
     modelOto: modelOto === true,
     panel: panel === true,
   }

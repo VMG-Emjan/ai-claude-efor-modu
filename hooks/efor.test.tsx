@@ -29,7 +29,7 @@ const ADIM_SONU = (e: { turnId: string; index: number }) => ({
 
 /** Motorun yerine geçen ortak kancalar; Haiku'nun cevabını ve görülen eforları kaydeder. */
 const kur = (on: any, cevap: string, depo: Record<string, unknown> = { mod: 'oneri' }) => {
-  mock.store(on, depo)
+  mock.store(on, { dil: 'tr', ...depo })
   mock.clock(on)
   const kayit = { sorular: [] as string[], komutlar: [] as string[], eforlar: [] as unknown[] }
   on('model.complete', (_: unknown, e: { prompt: string }) => {

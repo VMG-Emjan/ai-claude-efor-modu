@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.1
+
+- The interface is now English by default; `/efor lang tr` switches to Turkish.
+- MIT license.
+
 ## 0.2.0
 
 ### Added
@@ -23,8 +28,8 @@
 - **Auto model** (`/efor auto-model on`, off by default) with strict safety rules: always
   upgrades for risky work; downgrades only for new, risk-free tasks Haiku is sure about;
   never below Sonnet; never mid-task; never touches subagents or unknown model families.
-- **English interface:** `/efor lang en` (Turkish stays the default). Every command has
-  an English form.
+- **English interface**, now the default; `/efor lang tr` switches to Turkish. Every
+  command has an English and a Turkish form.
 - One-line install from this repository (`.claude-plugin/marketplace.json`).
 - New tests for all of the above.
 

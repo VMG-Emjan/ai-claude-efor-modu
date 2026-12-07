@@ -1,6 +1,6 @@
 # Efor Modu
 
-> 🇬🇧 **English:** the English edition is on the [`main` branch](https://github.com/VMG-Emjan/ai-claude-efor-modu). *(Bu, Türkçe belgeli sürümdür.)*
+> 🇹🇷 **Türkçe sürüm:** Bu projenin Türkçe belgeli hâli [Releases → Türkçe sürüm](https://github.com/VMG-Emjan/ai-claude-efor-modu/releases/tag/v0.2.1-tr) altında. *(A Turkish-language edition is available under Releases.)*
 
 **Claude Code için efor danışmanı.** Her isteğini yazdığında işin neye ihtiyaç
 duyduğunu ölçer, uygun düşünme eforunu (Low, Medium, High, Extra, Max) seçer;
@@ -19,8 +19,8 @@ Her turdan sonra durum satırı sonucu söyler, örneğin
 `⚡ Low ile ~3.6k token kazandın (Max'ta ~4.0k olurdu)` ya da
 `⚡ Medium uygundu · 2.1k token; High'da ~3.6k olurdu`.
 
-Arayüz varsayılan olarak Türkçedir; `/efor dil en` İngilizceye çevirir. Sınıflandırıcı
-iki dildeki istekleri de anlar.
+The interface is English by default; `/efor lang tr` switches it to Turkish. The
+classifier understands requests in both languages.
 
 ## Nasıl karar verir
 
@@ -120,16 +120,16 @@ değişmediği için sayılmaz.
 
 | Komut | Ne yapar |
 | --- | --- |
-| `/efor` | Durum ve komutlar |
-| `/efor aç` · `/efor kapat` | Modu açar / kapatır (oturumlar arası hatırlanır) |
-| `/efor sor` · `/efor öneri` · `/efor oto` | Modu seçer (`sor` bu oturumda sormayı da geri açar) |
-| `/efor yerel` · `/efor model` | Ücretsiz anahtar kelime kurallarıyla / Haiku ile sınıflandırır (varsayılan) |
-| `/efor oto-model aç` · `kapat` | Oto model açık / kapalı |
-| `/efor kural …` | Klasör ve kelime kuralları |
-| `/efor istatistik` | Token kazancı ve seviye dağılımı |
-| `/efor panel` · `/efor panel kapat` | Efor panelini açar / kapatır |
-| `/efor dil en` · `/efor dil tr` | Arayüz dili |
-| `/efor <iş tarifi>` | O iş için hangi eforun uygun olduğunu söyler, örneğin `/efor kira sözleşmesini incele` |
+| `/efor` | Status and commands |
+| `/efor on` · `/efor off` | Turns the mode on / off (remembered across sessions) |
+| `/efor ask` · `/efor suggest` · `/efor auto` | Picks the mode (`ask` also re-enables asking for this session) |
+| `/efor local` · `/efor model` | Classify with free keyword rules / with Haiku (default) |
+| `/efor auto-model on` · `off` | Auto model on / off |
+| `/efor rule …` | Folder and keyword rules |
+| `/efor stats` | Token savings and level distribution |
+| `/efor pane` · `/efor pane off` | Opens / closes the effort pane |
+| `/efor lang en` · `/efor lang tr` | Interface language (English by default) |
+| `/efor <task description>` | Which effort fits that task, e.g. `/efor review the lease contract` |
 
 Her komutun İngilizcesi de çalışır: `on`, `off`, `ask`, `suggest`, `auto`, `local`,
 `auto-model on`, `rule`, `stats`, `pane`, `lang`.
@@ -190,8 +190,8 @@ types/index.d.ts                ortak tipler ve eklenti durumu bildirimi
   (eklenti yeniden yüklenince korunur, oturum bitince gider). Her oturum kendi
   sürecinde çalıştığı için oturumlar bekleyen sınıflandırmaları paylaşmaz.
 
-Değişiklikler için: [CHANGELOG.md](CHANGELOG.md).
+See [CHANGELOG.md](CHANGELOG.md) for what changed.
 
-## Lisans
+## License
 
 [MIT](LICENSE)
