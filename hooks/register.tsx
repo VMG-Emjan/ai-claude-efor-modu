@@ -1,71 +1,121 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { Oneri, Seviye } from '../types'
+import type { AjanSatiri, Dil, Kilit, ModelAile, Oneri, Oturum, Seviye } from '../types'
 import {
-  AD,
+  STORE_TOPLAM,
+  ayarOku,
+  ayarYaz,
+  calismaKlasoru,
+  istatistikKomutu,
+  kuralKomutu,
+  kurallariGetir,
+  panelBasligi,
+  panelKomutu,
+} from './durum'
+import { bosIstatistik, tahmin, turEkle, turKaydi } from './istatistik'
+import { kurallariUygula } from './kurallar'
+import type { Kural } from './kurallar'
+import { METIN } from './metin'
+import type { Ayar, Mod } from './metin'
+import { aile, devamModeli, modelKarari } from './model'
+import { PANE, paneliCiz } from './panel'
+import {
+  SEVIYELER,
   SIRA,
   SISTEM,
   atlanirMi,
   bosMu,
   cevabiCoz,
+  devamGerekcesi,
   modelIstemi,
+  onayMi,
   sade,
   seviyeMi,
   yerelSiniflandir,
+  yerelYeniIs,
 } from './siniflandir'
 import type { Tavsiye } from './siniflandir'
 
-// Şeridin gösterdiği öneri. Alanlar değişirse `shape` etiketini artır.
-const oneri = atom({ plugin: 'efor-modu', key: 'oneri' } as const, null, { shape: 'oneri-1' })
+// Oturumun değerleri ($.state): yeniden yüklemede korunur. Alanlar değişirse `shape` etiketini artır.
+const oneri = atom({ plugin: 'efor-modu', key: 'oneri' } as const, null, { shape: 'oneri-2' })
+const oturum = atom({ plugin: 'efor-modu', key: 'oturum' } as const, { sorma: false }, { shape: 'oturum-1' })
+const ajanlar = atom({ plugin: 'efor-modu', key: 'ajanlar' } as const, [], { shape: 'ajanlar-1' })
+const istatistik = atom({ plugin: 'efor-modu', key: 'istatistik' } as const, bosIstatistik(), {
+  shape: 'istatistik-1',
+})
 
-type Ayar = { acik: boolean; mod: 'sor' | 'oneri' | 'oto'; yontem: 'model' | 'yerel' }
+const SORU_BEKLEME_MS = 6000
+const HAIKU_ZAMAN_ASIMI_MS = 10000
+const AJAN_SINIRI = 50
+const MODEL_SIRASI: Record<ModelAile, number> = { haiku: 0, sonnet: 1, opus: 2 }
 
-/** Kalıcı ayarlar ($.store, oturumlar arası). Varsayılan: açık, sor modu, Haiku ile. */
-const ayarOku = async ($: EngineInterface): Promise<Ayar> => {
-  const [acik, mod, yontem] = await Promise.all([
-    $.store.get('acik'),
-    $.store.get('mod'),
-    $.store.get('yontem'),
-  ])
-  return {
-    acik: acik !== false,
-    mod: mod === 'oto' ? 'oto' : mod === 'oneri' ? 'oneri' : 'sor',
-    yontem: yontem === 'yerel' ? 'yerel' : 'model',
-  }
-}
+// ---------------------------------------------------------------- sınıflandırma
 
-const baslik = (a: Ayar): string =>
-  `⚡ Efor modu açık${a.mod === 'oto' ? ' · oto' : a.mod === 'oneri' ? ' · öneri' : ''}${a.yontem === 'yerel' ? ' · yerel' : ''}`
-
-/** İşi sınıflandırır: Haiku'ya sorar, cevap gelmezse ücretsiz yerel kurallara düşer. */
-const siniflandir = async (
+/** İşi ölçer: Haiku'ya sorar, cevap gelmezse ücretsiz yerel kurallara düşer. */
+const hamSiniflandir = async (
   $: EngineInterface,
   metin: string,
-  yontem: Ayar['yontem'],
+  ayar: Ayar,
   baglam = '',
 ): Promise<Tavsiye> => {
-  if (yontem === 'model') {
+  if (ayar.yontem === 'model') {
     try {
+      await update($, istatistik, i => ({ ...i, haikuCagrisi: i.haikuCagrisi + 1 }))
       const r = await $.model.complete({
         model: 'haiku',
-        system: SISTEM,
+        system: SISTEM(ayar.dil),
         prompt: modelIstemi(metin, baglam),
         maxTokens: 400,
         effort: 'low',
-        timeoutMs: 10000,
+        timeoutMs: HAIKU_ZAMAN_ASIMI_MS,
       })
       if (r.isAnswered) {
         const t = cevabiCoz(r.text)
-        if (t) return t
+        if (t) return t.yeniIs === undefined ? { ...t, yeniIs: yerelYeniIs(metin) } : t
       }
     } catch {
       // yerel sınıflandırıcıya düş
     }
   }
   // Kısa onayda ("evet yap") yerel kurallar asıl işi önceki cevaptan okur.
-  return yerelSiniflandir(atlanirMi(metin) && baglam ? `${baglam.slice(-1500)}\n${metin}` : metin)
+  const icerik = atlanirMi(metin) && baglam ? `${baglam.slice(-1500)}\n${metin}` : metin
+  return { ...yerelSiniflandir(icerik, ayar.dil), yeniIs: yerelYeniIs(metin) }
 }
+
+type SonTavsiye = Tavsiye & { kural?: Kural }
+
+/** Kullanıcı kurallarını, sonra süren işin kilidini uygular. */
+const sonTavsiye = async (
+  $: EngineInterface,
+  t: Tavsiye,
+  metin: string,
+  dil: Dil,
+): Promise<SonTavsiye> => {
+  const kurallar = await kurallariGetir($)
+  const kuralli = kurallar.length
+    ? kurallariUygula(t.seviye, kurallar, await calismaKlasoru($), metin)
+    : { seviye: t.seviye }
+  let sonuc: SonTavsiye = {
+    ...t,
+    seviye: kuralli.seviye,
+    ...(kuralli.kural ? { kural: kuralli.kural } : {}),
+  }
+
+  // Aynı işin devamında seviye aşağı zıplamaz; yukarı çıkabilir.
+  const { kilit } = await read($, oturum)
+  if (kilit && t.yeniIs === false && SIRA[sonuc.seviye] < SIRA[kilit.seviye]) {
+    sonuc = { ...sonuc, seviye: kilit.seviye, gerekce: devamGerekcesi(dil) }
+  }
+  return sonuc
+}
+
+const tamSiniflandir = async (
+  $: EngineInterface,
+  metin: string,
+  ayar: Ayar,
+  baglam = '',
+): Promise<SonTavsiye> => sonTavsiye($, await hamSiniflandir($, metin, ayar, baglam), metin, ayar.dil)
 
 /** Claude'un son cevabı: "evet yap", "şimdi kodla" gibi devam mesajlarının hangi işi başlattığını anlamak için. */
 const sonCevap = async ($: EngineInterface): Promise<string> => {
@@ -82,334 +132,645 @@ const sonCevap = async ($: EngineInterface): Promise<string> => {
   return ''
 }
 
+// ---------------------------------------------------------------- tur durumu (modülün kendi değişkenleri)
+
 // Kullanıcının kendi yazdığı istemler: terminal, telefon/web köprüsü, masaüstü uygulaması (SDK).
 const KULLANICI = new Set(['composer', 'bridge', 'sdk'])
 
 type Bekleyen = {
   sira: number
-  is: Promise<Tavsiye | undefined>
-  tavsiye?: Tavsiye
+  is: Promise<SonTavsiye | undefined>
+  tavsiye?: SonTavsiye
   /** İsteğin turunun ilk adımında görülen efor. */
   mevcut?: Seviye
-  /** Oto modda bu tura uygulanan seviye. */
+  /** Bu tura uygulanan seviye (oto mod ya da sorudaki "evet"). */
   uygulanan?: Seviye
+  /** Oto modelin bu tura uyguladığı model. */
+  uygulananModel?: ModelAile
+  /** Gösterilecek model önerisi. */
+  modelOneri?: ModelAile
+  /** Kişi soruda mevcut eforla devam etmeyi seçti. */
+  reddedildi?: boolean
+  /** Turun ilk adımında görülen model. */
+  model?: string
+  /** İş kilidi bu istek için güncellendi mi. */
+  kilitlendi?: boolean
+  /** Öneri sayacı bu istek için artırıldı mı. */
+  sayildi?: boolean
+  /** İsteğin metni (model düşürmede yerel "yeni iş" denetimi için). */
+  metin?: string
+  /** İşin devamıysa, süren işin kilit seviyesi. */
+  kilitSeviyesi?: Seviye
 }
 
-// Modülün kendi değişkenleri: yeniden yüklemede sıfırlanır, kalıcı olan $.store ve $.state'tir.
+// Her oturum kendi sürecinde çalışır: bu değişkenler o oturumundur. Yeniden yüklemede
+// sıfırlanırlar; kalıcı olması gerekenler (kilit, "sorma", istatistik) $.state'tedir.
 let sayac = 0
 let bekleyen: Bekleyen | null = null
-/** Ana döngünün son adımında görülen efor (oturumun kendi ayarı). */
+/** Ana döngünün son adımında görülen efor ve model (oturumun kendi ayarı). */
 let sonEfor: Seviye | undefined
+let sonModel: string | undefined
 /** /effort çalıştırılamazsa bu oturumda mod üzerinden uygulanan seviye. */
 let oturumSeviyesi: Seviye | undefined
-/** Oto modun ezdiği tur. */
-let oto: { turnId: string; seviye: Seviye } | null = null
+/** Bu turun yeniden yazımları. */
+let tur: { turnId: string; seviye?: Seviye; model?: ModelAile } | null = null
+/** Turların token kaydı için baz ve kullanılan efor. */
+const turlar = new Map<string, { baz: Seviye; kullanilan: Seviye }>()
+/** Alt ajanlarda son görülen efor/model; gereksiz yazmayı önler. */
+const ajanGorulen = new Map<string, string>()
 
 const etkinEfor = (gorulen: Seviye | undefined): Seviye | undefined => oturumSeviyesi ?? gorulen
+
+// ---------------------------------------------------------------- değerlendirme
 
 async function degerlendir($: EngineInterface, b: Bekleyen): Promise<void> {
   if (bekleyen !== b || !b.tavsiye) return
   const mevcut = etkinEfor(b.mevcut ?? sonEfor)
   if (!mevcut) return
   const t = b.tavsiye
+  const ayar = await ayarOku($)
+  const m = METIN[ayar.dil]
+  const { sorma } = await read($, oturum)
 
-  // Sor modunda tek yol soru penceresidir: şerit çıkmaz, yalnız durum satırı güncellenir.
-  if ((await ayarOku($)).mod === 'sor') {
+  // Tavsiye tur başladıktan sonra geldiyse (öneri modu beklemez): kilit ve model önerisi şimdi.
+  if (b.mevcut !== undefined && !b.kilitlendi) await kilitle($, b, t, b.uygulanan ?? mevcut)
+  if (!ayar.modelOto && !b.modelOneri && b.model) {
+    const oneriModeli = modelKarari(t, b.model, modelBaglami(b, b.kilitSeviyesi)).oneri
+    if (oneriModeli) b.modelOneri = oneriModeli
+  }
+
+  // Sor modunda (sorma seçilmediyse) tek yol soru penceresidir: şerit çıkmaz.
+  if ((ayar.mod === 'sor' && !sorma) || b.reddedildi) {
     await update($, oneri, () => null)
-    $.ui.status(
-      b.uygulanan
-        ? `⚡ Efor modu: bu tur ${AD[b.uygulanan].ad}`
-        : `⚡ Efor modu: ${AD[mevcut].ad}`,
-    )
+    $.ui.status(b.uygulanan ? m.durumTur(b.uygulanan) : m.durumMevcut(mevcut))
     return
   }
 
-  if (b.uygulanan) {
+  const ortak = { sira: b.sira, mevcut, gerekce: t.gerekce, kaynak: t.kaynak }
+  if (b.uygulanan || b.uygulananModel) {
     const v: Oneri = {
-      sira: b.sira,
+      ...ortak,
       durum: 'oto',
-      tavsiye: b.uygulanan,
-      mevcut,
-      gerekce: t.gerekce,
-      kaynak: t.kaynak,
+      tavsiye: b.uygulanan ?? mevcut,
+      ...(b.uygulananModel ? { uygulananModel: b.uygulananModel } : {}),
     }
     await update($, oneri, () => v)
-    $.ui.status(`⚡ Efor modu · oto: bu tur ${AD[b.uygulanan].ad}`)
+    $.ui.status(m.durumOto(b.uygulanan ?? mevcut))
     return
   }
 
-  if (t.seviye === mevcut) {
+  if (t.seviye === mevcut && !b.modelOneri) {
     await update($, oneri, () => null)
-    $.ui.status(`⚡ Efor modu: ${AD[mevcut].ad} bu iş için uygun`)
+    $.ui.status(m.durumUygun(mevcut))
     return
   }
 
   const v: Oneri = {
-    sira: b.sira,
+    ...ortak,
     durum: 'hazir',
     tavsiye: t.seviye,
-    mevcut,
-    gerekce: t.gerekce,
-    kaynak: t.kaynak,
+    ...(b.modelOneri ? { model: b.modelOneri } : {}),
   }
   await update($, oneri, () => v)
-  $.ui.status(`⚡ Efor modu: bu iş ${AD[t.seviye].lik}, sen ${AD[mevcut].da}sın`)
+  await oneriSay($, b)
+  $.ui.status(t.seviye === mevcut ? m.durumUygun(mevcut) : m.durumUyumsuz(t.seviye, mevcut))
 }
 
-export const register: Register = on => {
-  on('session.start', async ($, e, next) => {
-    await $.command.register({
-      name: 'efor',
-      description: 'Efor modu: her isteğe uygun efor seviyesini önerir (aç, kapat, oto, durum ya da bir iş tarif et)',
-      argumentHint: '[aç | kapat | oto | öneri | durum | iş tarifi]',
+/** Tur başında tavsiyeyi bekler (en fazla birkaç saniye; Haiku yavaşsa turu tutmaz). */
+const tavsiyeBekle = async ($: EngineInterface, b: Bekleyen): Promise<SonTavsiye | undefined> =>
+  b.tavsiye ?? (await Promise.race([b.is, $.clock.sleep(SORU_BEKLEME_MS).then(() => undefined)]))
+
+/** Sor modu: efor uymuyorsa iş başlamadan sorar. Üçüncü seçenek bu oturumda sormayı kapatır. */
+async function sor($: EngineInterface, b: Bekleyen, t: SonTavsiye, simdiki: Seviye, dil: Dil) {
+  const m = METIN[dil]
+  const evet = m.evet(t.seviye)
+  const hayir = m.hayir(simdiki)
+  let secim = hayir
+  await oneriSay($, b)
+  try {
+    secim = await $.ui.ask(m.soru(t.seviye, t.gerekce), {
+      options: [evet, hayir, m.sorma],
+      header: m.soruBasligi,
     })
-    const ayar = await ayarOku($)
-    $.ui.status(ayar.acik ? baslik(ayar) : undefined)
-    return next(e)
-  })
+  } catch {
+    // kapatıldıysa olduğu gibi devam
+  }
+  if (secim === evet) {
+    b.uygulanan = t.seviye
+    await update($, istatistik, i => ({ ...i, kabul: i.kabul + 1 }))
+  } else if (secim === m.sorma) {
+    // Bu tur mevcut eforla sürer; aynı istek için ayrıca şerit gösterilmez.
+    b.reddedildi = true
+    await update($, oturum, o => ({ ...o, sorma: true }))
+  } else {
+    b.reddedildi = true
+  }
+}
 
-  on('prompt.submit', async ($, e, next) => {
-    if (e.command || e.isMeta || !KULLANICI.has(e.origin.kind) || bosMu(e.text)) {
-      return next(e)
+/** Bir istek için öneri sayacını en fazla bir kez artırır. */
+async function oneriSay($: EngineInterface, b: Bekleyen) {
+  if (b.sayildi) return
+  b.sayildi = true
+  await update($, istatistik, i => ({ ...i, oneriler: i.oneriler + 1 }))
+}
+
+/** Süren işin kilidini günceller: yeni işte baştan kurar, devamda yalnız yükseltir. */
+async function kilitle($: EngineInterface, b: Bekleyen, t: SonTavsiye, calisan: Seviye) {
+  b.kilitlendi = true
+  const oturumModeli = aile(b.model)
+  await update($, oturum, (o): Oturum => {
+    const k = o.kilit
+    if (t.yeniIs !== false || !k) {
+      return {
+        ...o,
+        kilit: {
+          seviye: calisan,
+          sira: b.sira,
+          ...(b.uygulananModel ? { model: b.uygulananModel } : {}),
+          ...(oturumModeli ? { oturumModeli } : {}),
+        },
+      }
     }
-    const ayar = await ayarOku($)
-    if (!ayar.acik) return next(e)
+    if (SIRA[calisan] <= SIRA[k.seviye]) return o
+    // İş ağırlaştı: High ve üstünde, düşürülmüş bir kilit modeli artık geçerli değil.
+    const { model: _eski, ...kalan } = k
+    return { ...o, kilit: SIRA[calisan] >= SIRA.high ? { ...kalan, seviye: calisan } : { ...k, seviye: calisan } }
+  })
+}
 
-    const is = sonCevap($)
-      .then(baglam => siniflandir($, e.text, ayar.yontem, baglam))
-      .catch(() => undefined)
-    const b: Bekleyen = { sira: ++sayac, is }
-    bekleyen = b
-    oto = null
-    await update($, oneri, () => null)
-    void is.then(t => {
+const modelBaglami = (b: Bekleyen, kilitSeviyesi: Seviye | undefined) => ({
+  ...(b.metin !== undefined ? { yerelYeniIs: yerelYeniIs(b.metin) } : {}),
+  ...(kilitSeviyesi ? { kilitSeviyesi } : {}),
+})
+
+/** Oto model kararı ya da gösterilecek model önerisi. */
+function modelSec(b: Bekleyen, t: SonTavsiye, model: string, ayar: Ayar, kilit?: Kilit) {
+  // Yeni işte önceki işin kilidi düşürme kararına engel olmaz; devamda olur.
+  const baglam = modelBaglami(b, t.yeniIs === false ? kilit?.seviye : undefined)
+  if (ayar.modelOto) {
+    const kilitli =
+      t.yeniIs === false && kilit?.model
+        ? devamModeli(t, model, kilit.model, kilit.oturumModeli)
+        : undefined
+    const hedef = kilitli ?? modelKarari(t, model, baglam).oto
+    if (hedef && hedef !== aile(model)) b.uygulananModel = hedef
+    return
+  }
+  const oneriModeli = modelKarari(t, model, baglam).oneri
+  if (oneriModeli) b.modelOneri = oneriModeli
+}
+
+/** Tur başı kararı: sor / oto efor / oto model, kilit ve token kaydı. */
+async function turBasi($: EngineInterface, b: Bekleyen, turnId: string, gorulen: Seviye, model: string) {
+  b.mevcut = gorulen
+  b.model = model
+  const ayar = await ayarOku($)
+  if (!ayar.acik) return
+  const simdiki = etkinEfor(gorulen) ?? gorulen
+  const { sorma, kilit } = await read($, oturum)
+  const bekle = (ayar.mod !== 'oneri' && !(ayar.mod === 'sor' && sorma)) || ayar.modelOto
+  const t = bekle ? await tavsiyeBekle($, b) : b.tavsiye
+  if (t) {
+    b.tavsiye = t
+    if (ayar.mod === 'sor' && !sorma && t.seviye !== simdiki) await sor($, b, t, simdiki, ayar.dil)
+    if (ayar.mod === 'oto') {
+      // Max 4 kat token yer ve fazla düşünmeye yatkındır: oto mod en fazla Extra seçer.
+      const hedef: Seviye = t.seviye === 'max' ? 'xhigh' : t.seviye
+      if (hedef !== simdiki) b.uygulanan = hedef
+    }
+    if (t.yeniIs === false && kilit) b.kilitSeviyesi = kilit.seviye
+    modelSec(b, t, model, ayar, kilit)
+    await kilitle($, b, t, b.uygulanan ?? simdiki)
+  }
+  turlar.set(turnId, { baz: simdiki, kullanilan: b.uygulanan ?? simdiki })
+  tur = {
+    turnId,
+    ...(b.uygulanan ? { seviye: b.uygulanan } : {}),
+    ...(b.uygulananModel ? { model: b.uygulananModel } : {}),
+  }
+  // Oturum kapanmış ya da eklenti yeniden yüklenmiş olabilir: hata turu etkilemez.
+  void degerlendir($, b).catch(() => undefined)
+}
+
+/** Yeni bir isteğin sınıflandırmasını arka planda başlatır. */
+async function istegiBaslat($: EngineInterface, metin: string) {
+  const ayar = await ayarOku($)
+  if (!ayar.acik) return
+
+  // Süren işe kısa onay ("evet", "devam"): Haiku çağrılmaz, iş kilidin seviyesinde sürer.
+  const { kilit } = await read($, oturum)
+  const devam: SonTavsiye | undefined =
+    kilit && onayMi(metin)
+      ? { seviye: kilit.seviye, gerekce: devamGerekcesi(ayar.dil), kaynak: 'yerel', yeniIs: false }
+      : undefined
+  const is: Promise<SonTavsiye | undefined> = devam
+    ? Promise.resolve(devam)
+    : sonCevap($)
+        .then(baglam => tamSiniflandir($, metin, ayar, baglam))
+        .catch(() => undefined)
+  // `tur` burada sıfırlanmaz: kuyruktaki bir istek, süren turun yeniden yazımını bozmamalı.
+  const b: Bekleyen = { sira: ++sayac, is, metin }
+  bekleyen = b
+  await update($, oneri, () => null)
+  void is
+    .then(t => {
       if (t && bekleyen === b) {
         b.tavsiye = t
         return degerlendir($, b)
       }
-    }).catch(() => {
+    })
+    .catch(() => {
       // oturum kapanmış ya da eklenti yeniden yüklenmiş olabilir
     })
+}
+
+// ---------------------------------------------------------------- token kaydı
+
+/** Tur bitince çıktı token'ını kaydeder ve durum satırında kazancı söyler. */
+async function turSonu($: EngineInterface, turnId: string, cikti: number) {
+  const kayit = turlar.get(turnId)
+  turlar.delete(turnId)
+  if (!kayit) return
+  const ayar = await ayarOku($)
+  if (!ayar.acik) return
+  const m = METIN[ayar.dil]
+  const k = turKaydi(kayit.baz, kayit.kullanilan, cikti)
+  await update($, istatistik, i => turEkle(i, k))
+  const eski = (await $.store.get(STORE_TOPLAM)) as { tur?: number; tasarruf?: number } | undefined
+  await $.store.set(STORE_TOPLAM, {
+    tur: (eski?.tur ?? 0) + 1,
+    tasarruf: (eski?.tasarruf ?? 0) + k.fark,
+  })
+  if (k.baz === k.kullanilan) {
+    const komsu: Seviye = SEVIYELER[SIRA[k.kullanilan] + 1] ?? 'xhigh'
+    $.ui.status(m.turUygun(k, { seviye: komsu, token: tahmin(komsu, k.kullanilan, cikti) }))
+  } else {
+    $.ui.status(k.fark >= 0 ? m.turKazanc(k) : m.turFazla(k))
+  }
+}
+
+// ---------------------------------------------------------------- ajanlar
+
+const ajanGuncelle = ($: EngineInterface, id: string, fn: (a: AjanSatiri) => AjanSatiri) =>
+  update($, ajanlar, list => list.map(a => (a.id === id ? fn(a) : a)))
+
+const ajanEkle = ($: EngineInterface, satir: AjanSatiri) =>
+  update($, ajanlar, list => [...list.filter(a => a.id !== satir.id), satir].slice(-AJAN_SINIRI))
+
+async function ajanAdimi($: EngineInterface, id: string, effort: unknown, model: string) {
+  const efor = seviyeMi(effort) ? effort : undefined
+  const imza = `${efor ?? ''}|${model}`
+  if (ajanGorulen.get(id) === imza) return
+  ajanGorulen.set(id, imza)
+  const list = await read($, ajanlar)
+  if (!list.some(a => a.id === id)) {
+    await ajanEkle($, {
+      id,
+      ad: id.slice(0, 10),
+      tur: '?',
+      durum: 'calisiyor',
+      model,
+      cikti: 0,
+      ...(efor ? { efor } : {}),
+    })
+    return
+  }
+  await ajanGuncelle($, id, a => ({ ...a, model, ...(efor ? { efor } : {}) }))
+}
+
+// ---------------------------------------------------------------- komutlar
+
+const KOMUT = {
+  yardim: ['', 'durum', 'yardim', 'help', 'status'],
+  ac: ['ac', 'acik', 'on'],
+  kapat: ['kapat', 'kapali', 'off'],
+  oto: ['oto', 'otomatik', 'auto'],
+  sor: ['sor', 'sorarak', 'ask'],
+  oneri: ['oneri', 'manuel', 'suggest'],
+  yerel: ['yerel', 'local'],
+  model: ['model', 'haiku'],
+  istatistik: ['istatistik', 'stats', 'stat'],
+}
+
+const OTO_MODEL =
+  /^(?:oto[- ]?model|model[- ]?oto|auto[- ]?model|model[- ]?auto)(?: (ac|acik|on|kapat|kapali|off))?$/
+const DIL = /^(?:dil|lang|language) (en|tr|english|ingilizce|turkce|turkish)$/
+const PANEL = /^(?:panel|pane)(?: (ac|on|kapat|off))?$/
+const KURAL = /^(?:kural|kurallar|rule|rules)(?: |$)/
+
+async function modKomutu($: EngineInterface, ayar: Ayar, k: string): Promise<string | undefined> {
+  const m = METIN[ayar.dil]
+  const modlar: [string[], Mod, string][] = [
+    [KOMUT.oto, 'oto', m.otoAcik],
+    [KOMUT.sor, 'sor', m.sorAcik],
+    [KOMUT.oneri, 'oneri', m.oneriAcik],
+  ]
+  for (const [sozler, mod, cevap] of modlar) {
+    if (!sozler.includes(k)) continue
+    await ayarYaz($, ayar, { acik: true, mod })
+    if (mod === 'sor') await update($, oturum, o => ({ ...o, sorma: false }))
+    return cevap
+  }
+  if (KOMUT.yerel.includes(k)) {
+    await ayarYaz($, ayar, { yontem: 'yerel' })
+    return m.yerelAcik
+  }
+  if (KOMUT.model.includes(k)) {
+    await ayarYaz($, ayar, { yontem: 'model' })
+    return m.modelAcik
+  }
+  const otoModel = k.match(OTO_MODEL)
+  if (otoModel) {
+    const kapat = ['kapat', 'kapali', 'off'].includes(otoModel[1] ?? '')
+    await ayarYaz($, ayar, { modelOto: !kapat })
+    return kapat ? m.modelOtoKapali : m.modelOtoAcik
+  }
+  return undefined
+}
+
+async function eforKomutu($: EngineInterface, arg: string): Promise<string> {
+  const k = sade(arg)
+  const ayar = await ayarOku($)
+  const m = METIN[ayar.dil]
+
+  if (KOMUT.yardim.includes(k)) {
+    const { kilit, sorma } = await read($, oturum)
+    return m.yardim(ayar, etkinEfor(sonEfor), kilit?.seviye, sorma)
+  }
+  if (KOMUT.ac.includes(k)) {
+    await ayarYaz($, ayar, { acik: true })
+    return m.acildi
+  }
+  if (KOMUT.kapat.includes(k)) {
+    await ayarYaz($, ayar, { acik: false })
+    bekleyen = null
+    tur = null
+    oturumSeviyesi = undefined
+    await update($, oneri, () => null)
+    await update($, oturum, o => ({ sorma: o.sorma }))
+    return m.kapandi
+  }
+  const mod = await modKomutu($, ayar, k)
+  if (mod) return mod
+  const dil = k.match(DIL)
+  if (dil) {
+    const yeni: Dil = ['en', 'english', 'ingilizce'].includes(dil[1] ?? '') ? 'en' : 'tr'
+    await ayarYaz($, ayar, { dil: yeni })
+    return METIN[yeni].dilAyarlandi
+  }
+  const panel = k.match(PANEL)
+  if (panel) return panelKomutu($, ayar, ['kapat', 'off'].includes(panel[1] ?? ''))
+  if (KOMUT.istatistik.includes(k)) return istatistikKomutu($, ayar.dil, await read($, istatistik))
+  if (KURAL.test(k)) return kuralKomutu($, arg, ayar.dil)
+
+  const t = await tamSiniflandir($, arg, ayar)
+  return m.oneriSonucu(t.seviye, t.gerekce, etkinEfor(sonEfor), t.kural)
+}
+
+// ---------------------------------------------------------------- şerit (istem kutusunun üstü)
+
+type SeritGirdisi = Parameters<EngineInterface['ui']['resolve']>[0]
+
+function serit($: EngineInterface, e: SeritGirdisi, o: Oneri, dil: Dil) {
+  const m = METIN[dil]
+  const { Box, Text, Button } = $.ui.resolve(e)
+  const gizle = () => update($, oneri, v => (v && v.sira === o.sira ? null : v))
+  const gizleButonu = <Button key="gizle" label={m.gizle} hotkey="2" dimColor onPress={gizle} />
+  const ad = dil === 'en' ? 'Effort mode' : 'Efor modu'
+
+  if (o.durum === 'oto') {
+    return (
+      <Box flexDirection="column">
+        <Text>
+          <Text bold color="claude">⚡ {ad} · {dil === 'en' ? 'auto' : 'oto'} </Text>
+          {o.tavsiye !== o.mevcut ? m.otoBanner(o.tavsiye, o.mevcut) : ''}
+          {o.uygulananModel ? ` ${m.modelUygulandi(o.uygulananModel)}` : ''}
+        </Text>
+        {o.gerekce !== '' && <Text dimColor>{o.gerekce}</Text>}
+        {gizleButonu}
+      </Box>
+    )
+  }
+
+  if (o.durum === 'gecildi') {
+    return (
+      <Box flexDirection="column">
+        <Text>
+          <Text bold color="success">✓ </Text>
+          {m.gecildi(o.tavsiye)}
+        </Text>
+        {gizleButonu}
+      </Box>
+    )
+  }
+
+  const eforFarkli = o.tavsiye !== o.mevcut
+  const asagi = SIRA[o.tavsiye] < SIRA[o.mevcut]
+  const gec = async () => {
+    await update($, oneri, (v): Oneri | null => (v && v.sira === o.sira ? { ...v, durum: 'gecildi' } : v))
+    await update($, istatistik, i => ({ ...i, kabul: i.kabul + 1 }))
+    try {
+      await $.command.run({ command: 'effort', args: o.tavsiye })
+    } catch {
+      // /effort bu oturumda çalışmıyorsa seviyeyi mod kendisi uygular (yalnız bu oturum).
+      oturumSeviyesi = o.tavsiye
+      $.ui.toast(m.effortCalismadi(o.tavsiye))
+    }
+  }
+  const hedefModel = o.model
+  const modelGec = async () => {
+    if (!hedefModel) return
+    await update($, oneri, v => (v && v.sira === o.sira ? null : v))
+    try {
+      await $.command.run({ command: 'model', args: hedefModel })
+    } catch {
+      $.ui.toast(m.modelCalismadi(hedefModel))
+    }
+  }
+  const simdikiModel = aile(sonModel)
+  const yukariModel =
+    hedefModel !== undefined &&
+    simdikiModel !== undefined &&
+    MODEL_SIRASI[hedefModel] > MODEL_SIRASI[simdikiModel]
+
+  return (
+    <Box flexDirection="column">
+      <Text>
+        <Text bold color="claude">⚡ {ad} </Text>
+        {eforFarkli ? m.uyumsuz(o.tavsiye, o.mevcut) : ''}
+        {hedefModel ? ` ${m.modelOneri(hedefModel, yukariModel)}` : ''}
+      </Text>
+      <Text dimColor>
+        {o.gerekce !== '' ? `${o.gerekce}. ` : ''}
+        {eforFarkli ? (asagi ? m.faydaAsagi : m.faydaYukari) : ''}
+      </Text>
+      <Box flexDirection="row" gap={1}>
+        {eforFarkli && (
+          <Button key="gec" label={m.gecButon(o.tavsiye, asagi)} hotkey="1" variant="primary" onPress={gec} />
+        )}
+        {hedefModel && <Button key="model" label={m.modelButon(hedefModel)} hotkey="3" onPress={modelGec} />}
+        {gizleButonu}
+      </Box>
+    </Box>
+  )
+}
+
+// ---------------------------------------------------------------- kancalar
+
+export const register: Register = on => {
+  on('session.start', async ($, e, next) => {
+    try {
+      await $.command.register({
+        name: 'efor',
+        description:
+          'Efor modu: her isteğe uygun efor seviyesini önerir (aç, kapat, oto, kural, istatistik, panel ya da bir iş tarif et)',
+        argumentHint: '[aç | kapat | oto | kural | istatistik | panel | dil | iş tarifi]',
+      })
+      const ayar = await ayarOku($)
+      $.ui.status(ayar.acik ? METIN[ayar.dil].baslik(ayar) : undefined)
+      if (ayar.panel) {
+        void $.ui.open({ id: PANE, title: panelBasligi(ayar.dil) }).catch(() => undefined)
+      }
+    } catch {
+      // efor modu oturumun başlamasını hiçbir zaman engellemez
+    }
+    return next(e)
+  })
+
+  on('prompt.submit', async ($, e, next) => {
+    if (e.command || e.isMeta || !KULLANICI.has(e.origin.kind) || bosMu(e.text)) return next(e)
+    try {
+      await istegiBaslat($, e.text)
+    } catch {
+      // efor modu hiçbir zaman kişinin mesajını durdurmaz
+    }
     return next(e)
   })
 
   on('turn.step', async function* ($, e, next) {
-    if (e.agentId !== undefined) return yield* next(e)
+    if (e.agentId !== undefined) {
+      try {
+        await ajanAdimi($, e.agentId, e.effort, e.model)
+      } catch {
+        // panel güncellenemese de ajan çalışır
+      }
+      return yield* next(e)
+    }
 
     const gorulen = seviyeMi(e.effort) ? e.effort : undefined
     if (gorulen) sonEfor = gorulen
+    sonModel = e.model
 
     try {
       const b = bekleyen
       if (e.index === 0 && b && b.mevcut === undefined && gorulen) {
-        b.mevcut = gorulen
-        const ayar = await ayarOku($)
-        if (ayar.acik && ayar.mod === 'sor') {
-          const t =
-            b.tavsiye ??
-            (await Promise.race([b.is, $.clock.sleep(6000).then(() => undefined)]))
-          if (t) {
-            b.tavsiye = t
-            const simdiki = etkinEfor(gorulen)
-            if (simdiki && t.seviye !== simdiki) {
-              const evet = `${AD[t.seviye].ad} ile yap (önerilen)`
-              const hayir = `${AD[simdiki].ad} ile devam et`
-              let secim = hayir
-              try {
-                secim = await $.ui.ask(
-                  `Bu iş ${AD[t.seviye].lik}${t.gerekce ? ` (${t.gerekce})` : ''}. Hangi eforla yapayım?`,
-                  { options: [evet, hayir], header: 'Efor' },
-                )
-              } catch {
-                // kapatıldıysa olduğu gibi devam
-              }
-              if (secim === evet) {
-                b.uygulanan = t.seviye
-                oto = { turnId: e.turnId, seviye: t.seviye }
-              } else {
-                bekleyen = null
-                await update($, oneri, () => null)
-              }
-            }
-          }
-        } else if (ayar.acik && ayar.mod === 'oto') {
-          const t =
-            b.tavsiye ??
-            (await Promise.race([b.is, $.clock.sleep(6000).then(() => undefined)]))
-          if (t) {
-            b.tavsiye = t
-            // Max 4 kat token yer ve fazla düşünmeye yatkındır: oto mod en fazla Extra seçer.
-            const hedef: Seviye = t.seviye === 'max' ? 'xhigh' : t.seviye
-            if (hedef !== etkinEfor(gorulen)) {
-              b.uygulanan = hedef
-              oto = { turnId: e.turnId, seviye: hedef }
-            }
+        await turBasi($, b, e.turnId, gorulen, e.model)
+      } else if (e.index === 0 && gorulen && !turlar.has(e.turnId)) {
+        // Aynı isteğin yeni bir turu (bildirim, devam): isteğe uygulanan efor/model sürer.
+        const ayni = b && b.mevcut !== undefined && (b.uygulanan || b.uygulananModel) ? b : undefined
+        const s = etkinEfor(gorulen) ?? gorulen
+        turlar.set(e.turnId, { baz: s, kullanilan: ayni?.uygulanan ?? s })
+        if (ayni) {
+          tur = {
+            turnId: e.turnId,
+            ...(ayni.uygulanan ? { seviye: ayni.uygulanan } : {}),
+            ...(ayni.uygulananModel ? { model: ayni.uygulananModel } : {}),
           }
         }
-        void degerlendir($, b)
       }
     } catch {
       // efor modu hiçbir zaman turu durdurmaz
     }
 
-    if (oto && oto.turnId === e.turnId) return yield* next({ ...e, effort: oto.seviye })
-    if (oturumSeviyesi && gorulen && oturumSeviyesi !== gorulen) {
-      return yield* next({ ...e, effort: oturumSeviyesi })
+    const yeniden = tur && tur.turnId === e.turnId ? tur : null
+    const oturumda =
+      oturumSeviyesi && gorulen && oturumSeviyesi !== gorulen ? oturumSeviyesi : undefined
+    const seviye = yeniden?.seviye ?? oturumda
+    const model = yeniden?.model
+    if (!seviye && !model) return yield* next(e)
+    return yield* next({ ...e, ...(seviye ? { effort: seviye } : {}), ...(model ? { model } : {}) })
+  })
+
+  on('turn.complete', async ($, e, next) => {
+    const r = await next(e)
+    try {
+      const cikti = e.usage?.output_tokens ?? 0
+      if (e.agentId !== undefined) {
+        if (cikti > 0) await ajanGuncelle($, e.agentId, a => ({ ...a, cikti: a.cikti + cikti }))
+      } else if (e.usage) {
+        await turSonu($, e.turnId, cikti)
+      } else {
+        turlar.delete(e.turnId)
+      }
+    } catch {
+      // kayıt tutulamasa da tur biter
     }
-    return yield* next(e)
+    return r
+  })
+
+  on('agent.spawn', async ($, e, next) => {
+    const r = await next(e)
+    try {
+      if (r && !r.deny && r.agentId) {
+        const ayar = await ayarOku($)
+        ajanGorulen.delete(r.agentId)
+        await ajanEkle($, {
+          id: r.agentId,
+          ad: e.description || e.subagentType,
+          tur: e.subagentType,
+          durum: 'calisiyor',
+          model: r.model,
+          oneri: yerelSiniflandir(e.prompt, ayar.dil).seviye,
+          cikti: 0,
+        })
+      }
+    } catch {
+      // panel güncellenemese de ajan başlar
+    }
+    return r
+  })
+
+  on('agent.report', async ($, e, next) => {
+    const r = await next(e)
+    try {
+      const durum: AjanSatiri['durum'] =
+        e.status === 'completed' ? 'bitti' : e.status === 'failed' ? 'hata' : 'durdu'
+      await ajanGuncelle($, e.agentId, a => ({ ...a, durum }))
+    } catch {
+      // panel güncellenemese de rapor iletilir
+    }
+    return r
+  })
+
+  on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
+    const [ayar, o, list, ist] = await Promise.all([
+      ayarOku($),
+      read($, oturum),
+      read($, ajanlar),
+      read($, istatistik),
+    ])
+    const efor = etkinEfor(sonEfor)
+    return paneliCiz($, e, {
+      dil: ayar.dil,
+      ana: { ...(efor ? { efor } : {}), ...(sonModel ? { model: sonModel } : {}) },
+      ...(o.kilit ? { kilit: o.kilit } : {}),
+      ajanlar: list,
+      istatistik: ist,
+    })
   })
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
-    const o = await read($, oneri)
+    let o: Oneri | null = null
+    let dil: Dil = 'tr'
+    try {
+      o = await read($, oneri)
+      dil = (await ayarOku($)).dil
+    } catch {
+      // okunamazsa şerit çizilmez, istem alanı bozulmaz
+    }
     if (!o || e.props.hasSurvey) return next(e)
-
-    const { Box, Text, Button } = $.ui.resolve(e)
-    const gizle = () => update($, oneri, v => (v && v.sira === o.sira ? null : v))
-    const gizleButonu = <Button key="gizle" label="Gizle" hotkey="2" dimColor onPress={gizle} />
-
-    if (o.durum === 'oto') {
-      return (
-        <Box flexDirection="column">
-          <Text>
-            <Text bold color="claude">⚡ Efor modu · oto </Text>
-            Bu tur {AD[o.tavsiye].da} çalışıyor; senin ayarın {AD[o.mevcut].ad}.
-          </Text>
-          {o.gerekce !== '' && <Text dimColor>{o.gerekce}</Text>}
-          {gizleButonu}
-        </Box>
-      )
-    }
-
-    if (o.durum === 'gecildi') {
-      return (
-        <Box flexDirection="column">
-          <Text>
-            <Text bold color="success">✓ </Text>
-            Efor {AD[o.tavsiye].a} alındı. Sonraki mesajlarda geçerli.
-          </Text>
-          {gizleButonu}
-        </Box>
-      )
-    }
-
-    const asagi = SIRA[o.tavsiye] < SIRA[o.mevcut]
-    const fayda = asagi
-      ? 'Düşük efor daha hızlı biter ve daha az token harcar.'
-      : 'Yüksek efor işi birkaç kez kontrol ederek yapar.'
-    const gec = async () => {
-      await update($, oneri, (v): Oneri | null =>
-        v && v.sira === o.sira ? { ...v, durum: 'gecildi' } : v,
-      )
-      try {
-        await $.command.run({ command: 'effort', args: o.tavsiye })
-      } catch {
-        // /effort bu oturumda çalışmıyorsa seviyeyi mod kendisi uygular (yalnız bu oturum).
-        oturumSeviyesi = o.tavsiye
-        $.ui.toast(`/effort çalıştırılamadı; ${AD[o.tavsiye].ad} bu oturumda efor modu üzerinden uygulanacak.`)
-      }
-    }
-
-    return (
-      <Box flexDirection="column">
-        <Text>
-          <Text bold color="claude">⚡ Efor modu </Text>
-          Bu iş {AD[o.tavsiye].lik} — sen {AD[o.mevcut].da} kalmışsın.
-        </Text>
-        <Text dimColor>
-          {o.gerekce !== '' ? `${o.gerekce}. ` : ''}
-          {fayda}
-        </Text>
-        <Box flexDirection="row" gap={1}>
-          <Button
-            key="gec"
-            label={`${AD[o.tavsiye].a} ${asagi ? 'geç' : 'çık'}`}
-            hotkey="1"
-            variant="primary"
-            onPress={gec}
-          />
-          {gizleButonu}
-        </Box>
-      </Box>
-    )
+    return serit($, e, o, dil)
   })
 
-  on('command.run', { command: 'efor' }, async ($, e) => {
-    const arg = e.args.trim()
-    const k = sade(arg)
-    const ayar = await ayarOku($)
-    const yaz = async (yeni: Partial<Ayar>): Promise<Ayar> => {
-      const a = { ...ayar, ...yeni }
-      await Promise.all([
-        $.store.set('acik', a.acik),
-        $.store.set('mod', a.mod),
-        $.store.set('yontem', a.yontem),
-      ])
-      $.ui.status(a.acik ? baslik(a) : undefined)
-      return a
-    }
-
-    if (k === '' || k === 'durum' || k === 'yardim' || k === 'help') {
-      const mevcut = etkinEfor(sonEfor)
-      return {
-        text: [
-          `⚡ Efor modu ${ayar.acik ? 'AÇIK' : 'KAPALI'} · ${ayar.mod === 'oto' ? 'oto' : ayar.mod === 'oneri' ? 'öneri' : 'sor'} · sınıflandırma: ${ayar.yontem === 'yerel' ? 'yerel kurallar' : 'Haiku'}`,
-          mevcut ? `Şu anki efor: ${AD[mevcut].ad}` : 'Şu anki efor: ilk mesajdan sonra görünür',
-          '',
-          '/efor aç · /efor kapat',
-          '/efor oto: önerilen eforu her tura kendisi uygular (Max yerine en fazla Extra)',
-          '/efor sor: efor uymazsa iş başlamadan sorar (varsayılan)',
-          '/efor öneri: yalnızca öneri şeridi gösterir, sormaz',
-          '/efor yerel: Haiku yerine ücretsiz anahtar kelime kuralları',
-          '/efor model: Haiku ile sınıflandırır (varsayılan)',
-          '/efor <iş tarifi>: o iş için hangi eforun uygun olduğunu söyler',
-        ].join('\n'),
-      }
-    }
-    if (['ac', 'acik', 'on'].includes(k)) {
-      await yaz({ acik: true })
-      return { text: 'Efor modu açıldı. Her isteğinde eforun uygun mu diye bakacağım.' }
-    }
-    if (['kapat', 'kapali', 'off'].includes(k)) {
-      await yaz({ acik: false })
-      bekleyen = null
-      oto = null
-      oturumSeviyesi = undefined
-      await update($, oneri, () => null)
-      return { text: 'Efor modu kapatıldı. Tekrar açmak için: /efor aç' }
-    }
-    if (['oto', 'otomatik', 'auto'].includes(k)) {
-      await yaz({ acik: true, mod: 'oto' })
-      return {
-        text: 'Oto mod açık: önerilen efor her tura kendiliğinden uygulanır (en fazla Extra). Kayıtlı efor ayarın değişmez.',
-      }
-    }
-    if (['sor', 'sorarak'].includes(k)) {
-      await yaz({ acik: true, mod: 'sor' })
-      return { text: 'Sor modu açık: efor işe uymazsa iş başlamadan hangi eforla yapacağımı sorarım.' }
-    }
-    if (['oneri', 'manuel'].includes(k)) {
-      await yaz({ acik: true, mod: 'oneri' })
-      return { text: 'Öneri modu açık: uygun olmayan eforda istem kutusunun üstünde öneri çıkar.' }
-    }
-    if (k === 'yerel') {
-      await yaz({ yontem: 'yerel' })
-      return { text: 'Sınıflandırma artık ücretsiz yerel kurallarla yapılıyor (Haiku çağrılmaz).' }
-    }
-    if (['model', 'haiku'].includes(k)) {
-      await yaz({ yontem: 'model' })
-      return { text: 'Sınıflandırma artık Haiku ile yapılıyor (her istekte küçük bir çağrı).' }
-    }
-
-    const t = await siniflandir($, arg, ayar.yontem)
-    const mevcut = etkinEfor(sonEfor)
-    return {
-      text: [
-        `Önerilen efor: ${AD[t.seviye].ad}${t.gerekce ? ` (${t.gerekce})` : ''}`,
-        mevcut ? `Şu anki efor: ${AD[mevcut].ad}${mevcut === t.seviye ? ', uygun.' : ''}` : '',
-        mevcut === t.seviye ? '' : `Geçmek için: /effort ${t.seviye}`,
-      ]
-        .filter(Boolean)
-        .join('\n'),
-    }
-  })
+  on('command.run', { command: 'efor' }, async ($, e) => ({ text: await eforKomutu($, e.args.trim()) }))
 }

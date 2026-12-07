@@ -1,0 +1,584 @@
+import { expect, mock, test } from 'claude-code/testing'
+
+import { bosIstatistik, fark, svgGrafik, turEkle, turKaydi } from './istatistik'
+import { kuralCoz, kurallariUygula } from './kurallar'
+import type { Kural } from './kurallar'
+import { devamModeli, modelKarari } from './model'
+import { cevabiCoz, seviyeHesapla, yerelSiniflandir, yerelYeniIs } from './siniflandir'
+import type { Boyutlar, Tavsiye } from './siniflandir'
+
+// ---------------------------------------------------------------- ortak kurulum
+
+const BAND = {
+  plugin: 'efor-modu',
+  component: 'AbovePrompt',
+  props: {
+    hasSurvey: false,
+    isCollapsed: false,
+    isWorking: true,
+    maxRows: 12,
+    bodyColumns: 80,
+    scroll: { offset: 0, bodyRows: 12 },
+    view: {},
+  },
+} as const
+
+const PANE = {
+  plugin: 'efor-modu',
+  component: 'Pane',
+  requestId: 'efor',
+  props: {
+    title: 'Efor',
+    isFocused: false,
+    bodyColumns: 60,
+    placement: 'dock',
+    scroll: { offset: 0, bodyRows: 40 },
+    view: {},
+  },
+} as const
+
+const ADIM_SONU = (e: { turnId: string; index: number }) => ({
+  turnId: e.turnId,
+  index: e.index,
+  answer: '',
+  toolUses: [],
+  stopReason: 'end_turn' as const,
+  usage: null,
+})
+
+type Kayit = {
+  sorular: string[]
+  komutlar: string[]
+  eforlar: unknown[]
+  modeller: unknown[]
+  askSorulari: string[]
+  durumlar: (string | undefined)[]
+}
+
+/**
+ * Motorun yerine geçen kancalar. `cevaplar` sırayla Haiku'nun cevapları (son cevap tekrar
+ * kullanılır); `secim` soru penceresinde seçilecek seçeneğin sırası (0, 1, 2).
+ */
+const kur = (
+  on: any,
+  cevaplar: string[],
+  depo: Record<string, unknown> = {},
+  secenekler: { secim?: number; cwd?: string } = {},
+) => {
+  mock.store(on, depo)
+  mock.clock(on)
+  const k: Kayit = { sorular: [], komutlar: [], eforlar: [], modeller: [], askSorulari: [], durumlar: [] }
+  on('model.complete', (_: unknown, e: { prompt: string }) => {
+    const cevap = cevaplar[Math.min(k.sorular.length, cevaplar.length - 1)] ?? ''
+    k.sorular.push(e.prompt)
+    return { value: { isAnswered: true, text: cevap, usage: { input_tokens: 10, output_tokens: 5 } } }
+  })
+  on('command.run', (_: unknown, e: { command: string; args: string }) => {
+    k.komutlar.push(`${e.command} ${e.args}`.trim())
+    return { text: '' }
+  })
+  on('command.register', (_: unknown, e: { name: string }) => ({ value: { command: e.name } }))
+  on('session.messages', () => ({
+    value: [{ role: 'assistant', text: 'Raporu hazırladım, istersen tabloya da dökerim.', toolUses: [] }],
+  }))
+  on('session.cwd', () => ({ value: secenekler.cwd ?? 'C:/Users/u/Desktop/Proje' }))
+  on('ui.status', (_: unknown, e: unknown) => {
+    k.durumlar.push(typeof e === 'string' ? e : (e as { text?: string } | undefined)?.text)
+    return { value: undefined }
+  })
+  on('ui.toast', () => ({ value: undefined }))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('ui.close', () => ({ value: undefined }))
+  // $.ui.ask, AskUserQuestion aracının bir çağrısıdır: cevabı motor yerine burası verir.
+  on('tool.call', (_: unknown, e: { tool: string; questions?: { question: string; options: { label: string }[] }[] }) => {
+    if (e.tool !== 'AskUserQuestion' || !e.questions?.[0]) return { result: {} }
+    const q = e.questions[0]
+    k.askSorulari.push(q.question)
+    const secilen = q.options[secenekler.secim ?? 1]?.label ?? ''
+    return { result: { questions: e.questions, answers: { [q.question]: secilen } } }
+  })
+  on('session.start', (_: unknown, e: { cwd: string }) => ({ cwd: e.cwd }))
+  on('prompt.submit', (_: unknown, e: { text: string }) => ({ text: e.text }))
+  on('turn.step', async function* (
+    _: unknown,
+    e: { turnId: string; index: number; effort?: unknown; model?: unknown; agentId?: string },
+  ) {
+    if (e.agentId === undefined) {
+      k.eforlar.push(e.effort)
+      k.modeller.push(e.model)
+    }
+    return ADIM_SONU(e)
+  })
+  on('turn.complete', (_: unknown, e: { answer: string; usage?: unknown }) => ({ text: e.answer, usage: e.usage }))
+  on('agent.spawn', () => ({ model: 'claude-sonnet-5-5', agentId: 'ajan-1' }))
+  on('agent.report', (_: unknown, e: { text: string }) => ({ text: e.text }))
+  return k
+}
+
+const bekle = async (kosul: () => boolean | Promise<boolean>) => {
+  for (let i = 0; i < 50000; i++) {
+    if (await kosul()) return
+    await Promise.resolve()
+  }
+}
+
+const efor = (args: string) =>
+  ({
+    command: 'efor',
+    args,
+    origin: { kind: 'composer' },
+    presentation: { isFullscreen: false, columns: 100 },
+  }) as const
+
+const istem = (text: string) => ({ text, wait: false, origin: { kind: 'sdk' } }) as const
+
+const adim = async ($: any, turnId: string, index: number, effort: string, model = 'claude-opus-5-5') => {
+  for await (const _ of $.turn.step({ turnId, index, model, effort, messageCount: 1 })) {
+    // parçaları tüket
+  }
+}
+
+// Motorun damgaladığı alanların tamamı gerekmez: test yalnız kullanılanları verir.
+const turBitti = (turnId: string, output_tokens: number): any => ({
+  turnId,
+  answer: '',
+  durationMs: 1000,
+  isAborted: false,
+  reason: 'answer' as const,
+  usage: { input_tokens: 100, output_tokens, model: 'claude-opus-5-5' },
+})
+
+/** Boyutlu bir Haiku cevabı. */
+const boyutlu = (
+  o: Partial<Record<'risk' | 'scope' | 'verify' | 'duration' | 'ambiguity', number>> & {
+    new_task?: boolean
+    why?: string
+  },
+) =>
+  JSON.stringify({
+    risk: 0,
+    scope: 1,
+    verify: 0,
+    duration: 0,
+    ambiguity: 0,
+    best_one_shot: false,
+    new_task: true,
+    why: 'x',
+    ...o,
+  })
+
+const DUSUK = boyutlu({ scope: 0, why: 'Kısa özet' })
+const YUKSEK = boyutlu({ risk: 2, scope: 2, verify: 2, why: 'Finansal iş' })
+
+// ---------------------------------------------------------------- 1. sor modu ve "bir daha sorma"
+
+test('sor modu: efor uymazsa sorar, "evet" önerilen eforu bu tura uygular', async ($, on) => {
+  const k = kur(on, [DUSUK], {}, { secim: 0 })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.prompt.submit(istem('Bu toplantı notlarını kısaca özetle'))
+  await adim($, 't1', 0, 'max')
+  expect(k.askSorulari.length).toBe(1)
+  expect(k.askSorulari[0]).toContain("Low'luk")
+  expect(k.eforlar).toEqual(['low'])
+})
+
+test('sor modu: "devam et" seçilince efor değişmez, şerit çıkmaz', async ($, on) => {
+  const k = kur(on, [DUSUK], {}, { secim: 1 })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.prompt.submit(istem('Bu toplantı notlarını kısaca özetle'))
+  await adim($, 't1', 0, 'max')
+  expect(k.eforlar).toEqual(['max'])
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await ui.find({ type: 'Button', key: 'gec' })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('"bu oturumda bir daha sorma": sonraki uyumsuzlukta soru yerine şerit çıkar', async ($, on) => {
+  const k = kur(on, [DUSUK, DUSUK], {}, { secim: 2 })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.prompt.submit(istem('Bu toplantı notlarını kısaca özetle'))
+  await adim($, 't1', 0, 'max')
+  expect(k.askSorulari.length).toBe(1)
+  expect(k.eforlar).toEqual(['max'])
+
+  await $.prompt.submit(istem('Şu e-postayı da kısaca özetle lütfen'))
+  await adim($, 't2', 0, 'max')
+  expect(k.askSorulari.length).toBe(1)
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await bekle(async () => (await ui.find({ type: 'Button', key: 'gec' })) !== undefined)
+  expect((await ui.find({ type: 'Button', key: 'gec' }))?.text).toBe("Low'a geç")
+  await ui.unmount()
+
+  // /efor sor sormayı geri açar
+  expect((await $.command.run(efor('sor'))).text).toContain('Sor modu')
+  expect((await $.command.run(efor('durum'))).text).not.toContain('sormuyor')
+})
+
+// ---------------------------------------------------------------- 2. iş kilidi
+
+test('iş kilidi: aynı işin devamında efor aşağı zıplamaz, yeni işte serbest kalır', async ($, on) => {
+  const k = kur(
+    on,
+    [YUKSEK, boyutlu({ scope: 0, new_task: false, why: 'Küçük düzeltme' }), boyutlu({ scope: 0 })],
+    { mod: 'oto' },
+  )
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.prompt.submit(istem('Bu ayın bordro hesaplarını baştan sona kontrol et'))
+  await adim($, 't1', 0, 'medium')
+  expect(k.eforlar).toEqual(['high'])
+
+  await $.prompt.submit(istem('şu satırı da düzelt'))
+  await adim($, 't2', 0, 'medium')
+  expect(k.eforlar[1]).toBe('high')
+
+  // kısa onay Haiku çağırmadan kilitte kalır
+  const once = k.sorular.length
+  await $.prompt.submit(istem('evet'))
+  await adim($, 't3', 0, 'medium')
+  expect(k.sorular.length).toBe(once)
+  expect(k.eforlar[2]).toBe('high')
+
+  await $.prompt.submit(istem('Yeni bir konu: bana 10 tane başlık fikri ver'))
+  await adim($, 't4', 0, 'medium')
+  expect(k.eforlar[3]).toBe('low')
+})
+
+// ---------------------------------------------------------------- 3. puanlı algoritma
+
+test('seviye hesaplama boyutlardan sabit kurala göre çıkar', () => {
+  const b = (o: Partial<Boyutlar>): Boyutlar => ({
+    risk: 0,
+    kapsam: 1,
+    dogrulama: 0,
+    sure: 0,
+    belirsizlik: 0,
+    enIyisi: false,
+    ...o,
+  })
+  expect(seviyeHesapla(b({ kapsam: 0 }))).toBe('low')
+  expect(seviyeHesapla(b({}))).toBe('medium')
+  expect(seviyeHesapla(b({ risk: 2 }))).toBe('high')
+  expect(seviyeHesapla(b({ dogrulama: 2 }))).toBe('high')
+  expect(seviyeHesapla(b({ kapsam: 2, belirsizlik: 1 }))).toBe('high')
+  expect(seviyeHesapla(b({ kapsam: 2 }))).toBe('medium')
+  expect(seviyeHesapla(b({ kapsam: 3, sure: 2 }))).toBe('xhigh')
+  expect(seviyeHesapla(b({ kapsam: 3, risk: 2 }))).toBe('xhigh')
+  expect(seviyeHesapla(b({ kapsam: 3, sure: 2, enIyisi: true }))).toBe('max')
+  expect(seviyeHesapla(b({ kapsam: 3, sure: 1 }))).toBe('medium')
+  expect(seviyeHesapla(b({ kapsam: 0, risk: 1 }))).toBe('medium')
+})
+
+test('boyutlu cevap çözülür, sınır dışı değerler kırpılır, new_task okunur', () => {
+  const t = cevabiCoz(
+    '{"risk":9,"scope":3,"verify":1,"duration":2,"ambiguity":-1,"best_one_shot":false,"new_task":false,"why":"Büyük iş."}',
+  )
+  expect(t?.seviye).toBe('xhigh')
+  expect(t?.boyut).toEqual({ risk: 3, kapsam: 3, dogrulama: 1, sure: 2, belirsizlik: 0, enIyisi: false })
+  expect(t?.yeniIs).toBe(false)
+  expect(t?.gerekce).toBe('Büyük iş')
+})
+
+test('yerel kurallar kelime başından eşleşir ve devam mesajlarını tanır', () => {
+  expect(yerelSiniflandir('Bu dosyaları tarihe göre sırala ve listele').seviye).toBe('low')
+  expect(
+    yerelSiniflandir('Bu taxi uygulamasının ekranına bir buton ekle ve rengini ayarla lütfen').seviye,
+  ).toBe('medium')
+  expect(yerelSiniflandir('Kira sözleşmesini incele').seviye).toBe('high')
+  expect(yerelSiniflandir('Canlı veritabanındaki kayıtları temizle').boyut?.risk).toBe(3)
+  expect(
+    yerelSiniflandir('Bu author listesini alfabetik yaz ve tabloya dök, başlıkları da düzenle').boyut?.risk,
+  ).toBe(0)
+  expect(yerelYeniIs('evet')).toBe(false)
+  expect(yerelYeniIs('şunu da düzelt')).toBe(false)
+  expect(yerelYeniIs('Sıfırdan bir web uygulaması yap')).toBe(true)
+})
+
+// ---------------------------------------------------------------- 4. kurallar
+
+test('kural çözme: Türkçe/İngilizce sözcükler, tırnaklı klasör, hatalı biçim', () => {
+  const r = kuralCoz('klasör "Tekla MCP" en-az high', 1)
+  expect('kural' in r && r.kural).toEqual({
+    id: 1,
+    tur: 'klasor',
+    desen: 'tekla mcp',
+    yazilan: 'Tekla MCP',
+    sinir: 'min',
+    seviye: 'high',
+  })
+  const r2 = kuralCoz('word contract at-most extra', 2)
+  expect('kural' in r2 && r2.kural.seviye).toBe('xhigh')
+  expect(kuralCoz('klasör x en-az ultra', 3)).toEqual({ hata: 'seviye' })
+  expect(kuralCoz('dosya x en-az high', 3)).toEqual({ hata: 'bicim' })
+})
+
+test('kural uygulama: min yükseltir, max düşürür, çelişkide min kazanır', () => {
+  const k = (o: Partial<Kural>): Kural => ({
+    id: 1,
+    tur: 'klasor',
+    desen: 'tekla',
+    yazilan: 'Tekla',
+    sinir: 'min',
+    seviye: 'high',
+    ...o,
+  })
+  expect(kurallariUygula('low', [k({})], 'C:/Desktop/Tekla MCP', 'x').seviye).toBe('high')
+  expect(kurallariUygula('low', [k({})], 'C:/Desktop/Katalog', 'x').seviye).toBe('low')
+  expect(kurallariUygula('xhigh', [k({ sinir: 'max', seviye: 'medium' })], 'C:/Tekla', 'x').seviye).toBe(
+    'medium',
+  )
+  expect(
+    kurallariUygula('low', [k({ id: 1, sinir: 'max', seviye: 'low' }), k({ id: 2 })], '/tekla', 'x').seviye,
+  ).toBe('high')
+  expect(kurallariUygula('low', [k({ tur: 'kelime', desen: 'sozlesme' })], '/', 'Sözleşmeyi oku').seviye).toBe(
+    'high',
+  )
+})
+
+test('/efor kural ekle, liste, sil ve klasör kuralının sınıflandırmaya etkisi', async ($, on) => {
+  kur(on, [DUSUK], {}, { cwd: 'C:/Users/u/Desktop/Çalışma/Tekla MCP' })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  expect((await $.command.run(efor('kural ekle klasör "Tekla MCP" en-az high'))).text).toContain(
+    'Kural 1 eklendi',
+  )
+  expect((await $.command.run(efor('kural liste'))).text).toContain('1. klasör "Tekla MCP" → en az High')
+
+  const r = await $.command.run(efor('bu notları kısaca özetle'))
+  expect(r.text).toContain('Önerilen efor: High')
+  expect(r.text).toContain('Kural uygulandı')
+
+  expect((await $.command.run(efor('kural sil 1'))).text).toContain('silindi')
+  expect((await $.command.run(efor('kural sil 7'))).text).toContain('bulunamadı')
+  expect((await $.command.run(efor('kural liste'))).text).toContain('Henüz kural yok')
+})
+
+// ---------------------------------------------------------------- 5. token kaydı
+
+test('tasarruf hesabı ve istatistik birikimi', () => {
+  expect(fark('max', 'low', 450)).toBe(3550)
+  expect(fark('medium', 'medium', 1000)).toBe(0)
+  expect(fark('low', 'high', 1700)).toBeLessThan(0)
+  const i = turEkle(turEkle(bosIstatistik(), turKaydi('max', 'low', 450)), turKaydi('medium', 'medium', 1000))
+  expect(i.turSayisi).toBe(2)
+  expect(i.tasarruf).toBe(3550)
+  expect(i.dagilim.low).toBe(1)
+  const svg = svgGrafik(i, 'tr')
+  expect(svg.startsWith('<svg')).toBe(true)
+  expect(svg).toContain('kazanç')
+  expect(svg).not.toContain('<script')
+})
+
+test('tur bitince durum satırı kazancı ya da "uygundu" bilgisini söyler', async ($, on) => {
+  const k = kur(on, [DUSUK, boyutlu({ why: 'Günlük iş' })], { mod: 'oto' })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.prompt.submit(istem('Bu toplantı notlarını kısaca özetle'))
+  await adim($, 't1', 0, 'max')
+  await $.turn.complete(turBitti('t1', 900))
+  expect(k.durumlar.some(d => d?.includes('token kazandın'))).toBe(true)
+
+  await $.prompt.submit(
+    istem('Müşteri listesini okuyup her biri için kişisel bir e-posta taslağı hazırlayan bir script yaz'),
+  )
+  await adim($, 't2', 0, 'medium')
+  await $.turn.complete(turBitti('t2', 2000))
+  expect(k.durumlar.some(d => d?.includes('Medium uygundu') && d.includes("High'da"))).toBe(true)
+
+  const ist = await $.command.run(efor('istatistik'))
+  expect(ist.text).toContain('Bu oturum: 2 tur')
+  expect(ist.text).toContain('Low')
+})
+
+// ---------------------------------------------------------------- 6. model önerisi ve oto model
+
+const tav = (o: Partial<Tavsiye> & { b?: Partial<Boyutlar> }): Tavsiye => ({
+  seviye: 'medium',
+  gerekce: '',
+  kaynak: 'model',
+  yeniIs: true,
+  ...o,
+  boyut: { risk: 0, kapsam: 1, dogrulama: 0, sure: 0, belirsizlik: 0, enIyisi: false, ...o.b },
+})
+
+test('model kararı: yanlış modele atamayı önleyen kurallar', () => {
+  const opus = 'claude-opus-5-5'
+  const sonnet = 'claude-sonnet-5-5'
+  // Opus'ta risksiz yeni orta iş: Sonnet önerilir ve oto uygular.
+  expect(modelKarari(tav({}), opus)).toEqual({ oneri: 'sonnet', oto: 'sonnet' })
+  // Basit iş: Haiku önerilir ama oto en fazla Sonnet'e düşürür.
+  expect(modelKarari(tav({ seviye: 'low', b: { kapsam: 0 } }), opus)).toEqual({ oneri: 'haiku', oto: 'sonnet' })
+  // Sonnet'te basit iş: Haiku önerilir, oto dokunmaz.
+  expect(modelKarari(tav({ seviye: 'low', b: { kapsam: 0 } }), sonnet)).toEqual({ oneri: 'haiku' })
+  // İşin devamı: model değişmez.
+  expect(modelKarari(tav({ yeniIs: false }), opus)).toEqual({})
+  // Yerel tahmin yetmez.
+  expect(modelKarari(tav({ kaynak: 'yerel' }), opus)).toEqual({})
+  // Biraz belirsizlik ya da risk varsa düşürülmez.
+  expect(modelKarari(tav({ b: { belirsizlik: 1 } }), opus)).toEqual({})
+  expect(modelKarari(tav({ b: { risk: 1 } }), opus)).toEqual({})
+  // Hata affetmeyen iş: her zaman yükseltilir.
+  expect(modelKarari(tav({ seviye: 'high', b: { risk: 2 } }), sonnet)).toEqual({ oneri: 'opus', oto: 'opus' })
+  expect(modelKarari(tav({ seviye: 'high' }), 'claude-haiku-5-5')).toEqual({ oneri: 'opus', oto: 'opus' })
+  // Tanınmayan modele dokunulmaz.
+  expect(modelKarari(tav({ seviye: 'high' }), 'claude-fable-5-2')).toEqual({})
+})
+
+test('oto model: yeni risksiz işte Sonnet seçer, işin devamında aynı modelde kalır', async ($, on) => {
+  const k = kur(on, [boyutlu({ why: 'Günlük iş' }), boyutlu({ scope: 0, new_task: false }), YUKSEK], {
+    mod: 'oneri',
+    modelOto: true,
+  })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.prompt.submit(istem('LinkedIn için bu videodan bir post yaz'))
+  await adim($, 't1', 0, 'medium')
+  await adim($, 't1', 1, 'medium')
+  expect(k.modeller).toEqual(['sonnet', 'sonnet'])
+
+  await $.prompt.submit(istem('biraz daha kısalt'))
+  await adim($, 't2', 0, 'medium')
+  expect(k.modeller[2]).toBe('sonnet')
+
+  await $.prompt.submit(istem('Bu ayın bordro hesaplarını baştan sona kontrol et'))
+  await adim($, 't3', 0, 'medium')
+  expect(k.modeller[3]).toBe('claude-opus-5-5')
+})
+
+test('oto model kapalıyken model yalnız önerilir, şeritte buton çıkar', async ($, on) => {
+  const k = kur(on, [boyutlu({ why: 'Günlük iş' })], { mod: 'oneri' })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.prompt.submit(istem('LinkedIn için bu videodan bir post yaz'))
+  await adim($, 't1', 0, 'medium')
+  expect(k.modeller).toEqual(['claude-opus-5-5'])
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await bekle(async () => (await ui.find({ type: 'Button', key: 'model' })) !== undefined)
+  expect((await ui.find({ type: 'Button', key: 'model' }))?.text).toBe("Sonnet'e geç")
+  await ui.press({ key: 'model' })
+  expect(k.komutlar).toContain('model sonnet')
+  await ui.unmount()
+})
+
+// ---------------------------------------------------------------- 7. ajan paneli
+
+test('panel: ana sohbetin ve alt ajanların eforunu, durumunu ve token grafiğini gösterir', async ($, on) => {
+  kur(on, [DUSUK], { mod: 'oto' })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  expect((await $.command.run(efor('panel'))).text).toContain('panel')
+
+  await $.prompt.submit(istem('Bu toplantı notlarını kısaca özetle'))
+  await adim($, 't1', 0, 'max')
+  await $.turn.complete(turBitti('t1', 500))
+
+  await $.agent.spawn({ prompt: 'Depoda login kodunu bul', description: 'Login kodunu ara', subagentType: 'Explore' } as any)
+  const ajanAdimi = $.turn.step({
+    turnId: 'a1',
+    index: 0,
+    model: 'claude-sonnet-5-5',
+    effort: 'medium',
+    messageCount: 1,
+    agentId: 'ajan-1',
+  })
+  for await (const _ of ajanAdimi) {
+    // tüket
+  }
+
+  for (const surface of ['terminal', 'desktop'] as const) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    expect((await ui.find({ type: 'Text', text: /Login kodunu ara/ }))?.text).toContain('Login kodunu ara')
+    expect((await ui.find({ type: 'Text', text: /çalışıyor/ }))?.text).toContain('Medium')
+    if (surface === 'desktop') {
+      expect(await ui.find({ type: 'Svg' })).toBeDefined()
+    } else {
+      expect((await ui.find({ type: 'Text', text: /█/ }))?.text).toContain('Low')
+    }
+    await ui.unmount()
+  }
+
+  await $.agent.report({
+    agentId: 'ajan-1',
+    subagentType: 'Explore',
+    provider: { plugin: 'engine', tier: 'core' },
+    status: 'completed',
+    text: 'bulundu',
+  })
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await bekle(async () => (await ui.find({ type: 'Text', text: /bitti/ })) !== undefined)
+  expect((await ui.find({ type: 'Text', text: /bitti/ }))?.text).toContain('bitti')
+  await ui.unmount()
+})
+
+// ---------------------------------------------------------------- 8. İngilizce arayüz
+
+test('/efor dil en: şerit ve komutlar İngilizce olur', async ($, on) => {
+  const k = kur(on, [DUSUK], { mod: 'oneri' })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  expect((await $.command.run(efor('dil en'))).text).toBe('Interface language: English.')
+  await $.prompt.submit(istem('Summarize these meeting notes briefly'))
+  await adim($, 't1', 0, 'max')
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await bekle(async () => (await ui.find({ type: 'Button', key: 'gec' })) !== undefined)
+  expect((await ui.find({ type: 'Button', key: 'gec' }))?.text).toBe('Switch to Low')
+  expect((await ui.find({ type: 'Button', key: 'model' }))?.text).toBe('Switch to Haiku')
+  await ui.unmount()
+  expect((await $.command.run(efor('help'))).text).toContain('Effort mode ON')
+  expect(k.sorular.length).toBe(1)
+})
+
+// ---------------------------------------------------------------- 9. gözden geçirmede bulunan durumlar
+
+test('model düşürme: süre, "en iyisi", yüksek kilit ve yerel devam tahmini engeller', () => {
+  const opus = 'claude-opus-5-5'
+  expect(modelKarari(tav({ b: { sure: 2 } }), opus)).toEqual({})
+  expect(modelKarari(tav({ b: { enIyisi: true } }), opus)).toEqual({})
+  expect(modelKarari(tav({}), opus, { kilitSeviyesi: 'high' })).toEqual({})
+  expect(modelKarari(tav({}), opus, { yerelYeniIs: false })).toEqual({})
+  expect(modelKarari(tav({}), opus, { kilitSeviyesi: 'medium', yerelYeniIs: true })).toEqual({
+    oneri: 'sonnet',
+    oto: 'sonnet',
+  })
+})
+
+test('işin devamı: kilit modeli zayıfsa güçlüsü seçilir, kişinin elle seçtiği model korunur', () => {
+  const riskli = tav({ seviye: 'high', yeniIs: false, b: { risk: 3 } })
+  const kolay = tav({ yeniIs: false })
+  // Kilit Sonnet, devam riskli: Opus.
+  expect(devamModeli(riskli, 'claude-opus-5-5', 'sonnet', 'opus')).toBe('opus')
+  // Kilit Sonnet, devam kolay: Sonnet'te kalır.
+  expect(devamModeli(kolay, 'claude-opus-5-5', 'sonnet', 'opus')).toBe('sonnet')
+  // Kişi işin ortasında modeli değiştirdi: kilit modeli uygulanmaz.
+  expect(devamModeli(kolay, 'claude-sonnet-5-5', 'sonnet', 'opus')).toBeUndefined()
+  expect(devamModeli(kolay, 'claude-fable-5-2', 'sonnet', 'opus')).toBeUndefined()
+})
+
+test('oto model: riskli devam mesajı kilitteki düşük modeli Opus\'a çıkarır', async ($, on) => {
+  const k = kur(
+    on,
+    [boyutlu({ why: 'Günlük iş' }), boyutlu({ risk: 3, scope: 1, new_task: false, why: 'Canlı sistem' })],
+    { mod: 'oneri', modelOto: true },
+  )
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.prompt.submit(istem('LinkedIn için bu videodan bir post yaz'))
+  await adim($, 't1', 0, 'medium')
+  expect(k.modeller[0]).toBe('sonnet')
+  await $.prompt.submit(istem('şimdi de bunu canlı sisteme yükle'))
+  await adim($, 't2', 0, 'medium')
+  expect(k.modeller[1]).toBe('claude-opus-5-5')
+})
+
+test('öneriler bir istek için bir kez sayılır; "bir daha sorma" aynı istekte şerit açmaz', async ($, on) => {
+  kur(on, [DUSUK], {}, { secim: 2 })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.prompt.submit(istem('Bu toplantı notlarını kısaca özetle'))
+  await adim($, 't1', 0, 'max')
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await ui.find({ type: 'Button', key: 'gec' })).toBeUndefined()
+  await ui.unmount()
+  expect((await $.command.run(efor('istatistik'))).text).toContain('Öneriler: 1')
+})
+
+test('kısa iş istekleri onay sayılmaz: kilit varken "fix" gibi bir istek sınıflandırılır', async ($, on) => {
+  const k = kur(on, [YUKSEK, DUSUK], { mod: 'oto' })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.prompt.submit(istem('Bu ayın bordro hesaplarını baştan sona kontrol et'))
+  await adim($, 't1', 0, 'medium')
+  await $.prompt.submit(istem('fix'))
+  await bekle(() => k.sorular.length === 2)
+  expect(k.sorular.length).toBe(2)
+})
