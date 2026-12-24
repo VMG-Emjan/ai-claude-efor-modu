@@ -16,14 +16,14 @@ export const BAGLAM_SINIRI = 10
 
 // ---------------------------------------------------------------- ayarlar
 
-/** Kalıcı ayarlar ($.store, oturumlar arası). Varsayılan: açık, sor modu, Haiku, İngilizce arayüz, 3 tur bağlam. */
+/** Kalıcı ayarlar ($.store, oturumlar arası). Varsayılan: açık, oto mod, Haiku, İngilizce arayüz, 3 tur bağlam. */
 export async function ayarOku($: EngineInterface): Promise<Ayar> {
   const [acik, mod, yontem, dil, modelOto, panel, baglam] = await Promise.all(
     ['acik', 'mod', 'yontem', 'dil', 'modelOto', 'panel', 'baglam'].map(k => $.store.get(k)),
   )
   return {
     acik: acik !== false,
-    mod: mod === 'oto' ? 'oto' : mod === 'oneri' ? 'oneri' : 'sor',
+    mod: mod === 'sor' ? 'sor' : mod === 'oneri' ? 'oneri' : 'oto',
     yontem: yontem === 'yerel' ? 'yerel' : 'model',
     dil: dil === 'tr' ? 'tr' : 'en',
     modelOto: modelOto === true,

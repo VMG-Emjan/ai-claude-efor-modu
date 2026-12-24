@@ -62,6 +62,7 @@ type Kayit = {
   modeller: unknown[]
   askSorulari: string[]
   durumlar: (string | undefined)[]
+  saat: { advance: (ms: number) => Promise<unknown> }
 }
 
 /**
@@ -72,14 +73,15 @@ const kur = (
   on: any,
   cevaplar: string[],
   depo: Record<string, unknown> = {},
-  secenekler: { secim?: number; cwd?: string; mesajlar?: { role: string; text: string }[] } = {},
+  secenekler: { secim?: number; cwd?: string; mesajlar?: { role: string; text: string }[]; haikuSusar?: boolean } = {},
 ) => {
-  mock.store(on, { dil: 'tr', ...depo })
-  mock.clock(on)
-  const k: Kayit = { sorular: [], komutlar: [], eforlar: [], modeller: [], askSorulari: [], durumlar: [] }
+  mock.store(on, { dil: 'tr', mod: 'sor', ...depo })
+  const saat = mock.clock(on) as any
+  const k: Kayit = { saat, sorular: [], komutlar: [], eforlar: [], modeller: [], askSorulari: [], durumlar: [] }
   on('model.complete', (_: unknown, e: { prompt: string }) => {
     const cevap = cevaplar[Math.min(k.sorular.length, cevaplar.length - 1)] ?? ''
     k.sorular.push(e.prompt)
+    if (secenekler.haikuSusar) return new Promise<never>(() => {})
     return { value: { isAnswered: true, text: cevap, usage: { input_tokens: 10, output_tokens: 5 } } }
   })
   on('command.run', (_: unknown, e: { command: string; args: string }) => {
@@ -193,6 +195,36 @@ test('sor modu: efor uymazsa sorar, "evet" önerilen eforu bu tura uygular', asy
   expect(k.eforlar).toEqual(['low'])
 })
 
+/** İstem kutusunun üstündeki satırın ilk yazısı; satır yoksa boş. */
+const seritYazisi = async ($: any): Promise<string> => {
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  const yazi = (await ui.find({ type: 'Text' }))?.text ?? ''
+  await ui.unmount()
+  return yazi
+}
+
+test('ayar yokken oto mod gelir: sormadan uygular ve açık olduğu görünür', async ($, on) => {
+  const k = kur(on, [DUSUK], { mod: undefined }, { secim: 0 })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  expect(await seritYazisi($)).toContain('Efor modu açık · oto')
+  await $.prompt.submit(istem('Bu toplantı notlarını kısaca özetle'))
+  await adim($, 't1', 0, 'max')
+  expect(k.askSorulari.length).toBe(0)
+  expect(k.eforlar).toEqual(['low'])
+})
+
+test('kapalıyken ve sor modunda "oto açık" satırı çıkmaz; kayıtlı sor modu korunur', async ($, on) => {
+  const k = kur(on, [DUSUK], { mod: 'sor' }, { secim: 0 })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  expect(await seritYazisi($)).not.toContain('Efor modu')
+  await $.prompt.submit(istem('Bu toplantı notlarını kısaca özetle'))
+  await adim($, 't1', 0, 'max')
+  expect(k.askSorulari.length).toBe(1)
+  await $.command.run(efor('oto'))
+  await $.command.run(efor('kapat'))
+  expect(await seritYazisi($)).not.toContain('Efor modu')
+})
+
 test('sor modu: "devam et" seçilince efor değişmez, şerit çıkmaz', async ($, on) => {
   const k = kur(on, [DUSUK], {}, { secim: 1 })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
@@ -276,7 +308,9 @@ test('seviye hesaplama boyutlardan sabit kurala göre çıkar', () => {
   expect(seviyeHesapla(b({ kapsam: 3, risk: 2 }))).toBe('xhigh')
   expect(seviyeHesapla(b({ kapsam: 3, sure: 2, enIyisi: true }))).toBe('max')
   expect(seviyeHesapla(b({ kapsam: 3, sure: 1 }))).toBe('medium')
-  expect(seviyeHesapla(b({ kapsam: 0, risk: 1 }))).toBe('medium')
+  expect(seviyeHesapla(b({ kapsam: 0, risk: 1 }))).toBe('low')
+  expect(seviyeHesapla(b({ kapsam: 0, risk: 1, dogrulama: 1 }))).toBe('medium')
+  expect(seviyeHesapla(b({ kapsam: 0, risk: 2 }))).toBe('high')
 })
 
 test('boyutlu cevap çözülür, sınır dışı değerler kırpılır, new_task okunur', () => {
@@ -652,6 +686,9 @@ test('tekrar tespiti: tekrar sözleri ve önceki isteğe benzeyen istek', () => 
   expect(tekrarMi('Login formundaki hata mesajını düzelt lütfen', ['Login formundaki hata mesajını düzelt'])).toBe(true)
   expect(tekrarMi('Profil sayfasına avatar ekle', ['Login formundaki hata mesajını düzelt'])).toBe(false)
   expect(tekrarMi('teşekkürler, güzel oldu', [])).toBe(false)
+  expect(tekrarMi('yine aynı şekilde diğer sayfaya da uygula', [])).toBe(false)
+  expect(tekrarMi('aynı sonuç çıktı, süper olmuş', [])).toBe(false)
+  expect(tekrarMi('tekrar bak bakalım başka eksik var mı', [])).toBe(false)
   expect(benzerlik('a b c', '')).toBe(0)
   expect(tekrarSeviyesi('low', undefined)).toBe('high')
   expect(tekrarSeviyesi('medium', 'high')).toBe('xhigh')
@@ -677,6 +714,50 @@ test('düzelmeyen iş tekrar istenince efor her seferinde bir kademe yükselir (
   await $.prompt.submit(istem('hâlâ aynı sorun'))
   await adim($, 't4', 0, 'low')
   expect(k.eforlar[3]).toBe('xhigh')
+})
+
+test('Haiku önceki mesajlara bakıp "tekrar değil" derse benzer istek yükseltilmez', async ($, on) => {
+  const degil = JSON.stringify({ risk: 0, scope: 1, verify: 0, duration: 0, ambiguity: 0, new_task: true, retry: false, why: 'x' })
+  const k = kur(on, [degil], { mod: 'oto' }, { mesajlar: GECMIS })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.prompt.submit(istem('Login formundaki hata mesajını düzelt'))
+  await adim($, 't1', 0, 'low')
+  expect(k.eforlar).toEqual(['medium'])
+})
+
+test('kişinin "en fazla" kuralı tekrar yükseltmesinden de üstündür', async ($, on) => {
+  const k = kur(on, [DUSUK], { mod: 'oto' }, { mesajlar: GECMIS, cwd: 'C:/Isler/Katalog' })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.command.run(efor('kural ekle klasör Katalog en-fazla medium'))
+  await $.prompt.submit(istem('hâlâ olmadı, yine aynı hata'))
+  await adim($, 't1', 0, 'low')
+  expect(k.eforlar).toEqual(['medium'])
+})
+
+test('Haiku hata verirse tur yerel kuralların seviyesiyle çalışır; kısa mesaj Low sayılmaz', async ($, on) => {
+  const k = kur(on, ['anlaşılmaz'], { mod: 'oto' })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.prompt.submit(istem('yeni sürümü canlıya al'))
+  await adim($, 't1', 0, 'low')
+  await $.prompt.submit(istem('Yeni konu: stok kartına barkod alanı ekle'))
+  await adim($, 't2', 0, 'low')
+  expect(k.eforlar).toEqual(['high', 'medium'])
+})
+
+test('Haiku 6 saniyede yetişmezse tur beklemeyi bırakır, yerel seviyeyle çalışır', async ($, on) => {
+  const k = kur(on, [DUSUK], { mod: 'oto' }, { haikuSusar: true })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.prompt.submit(istem('yeni sürümü canlıya al'))
+  let bitti = false
+  const tur = adim($, 't1', 0, 'low').then(() => {
+    bitti = true
+  })
+  for (let i = 0; i < 200 && !bitti; i++) {
+    await k.saat.advance(100)
+    await Promise.resolve()
+  }
+  await tur
+  expect(k.eforlar).toEqual(['high'])
 })
 
 test('Haiku "retry" derse tekrar sözü olmasa da yükseltilir', async ($, on) => {

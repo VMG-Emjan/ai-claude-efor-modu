@@ -29,7 +29,7 @@ export type Tavsiye = {
   boyut?: Boyutlar
   /** false: önceki işin devamı ("evet", "şunu da düzelt"); kilit bunu kullanır. */
   yeniIs?: boolean
-  /** Daha önce istenip tutmayan bir şeyin yeniden istenmesi ("hâlâ olmadı"). */
+  /** Daha önce istenip tutmayan bir şeyin yeniden istenmesi ("hâlâ olmadı"). false: Haiku baktı, tekrar değil. */
   tekrar?: boolean
 }
 
@@ -80,13 +80,13 @@ const sinirla = (x: unknown, ust: number): number =>
  * Boyutlardan seviyeyi hesaplayan tek kural. Sırası önemli: en ağır koşul önce.
  * - xhigh: bütün sistemi kapsayan iş, ya uzun süre başında durulmadan ya da yüksek riskle
  * - high: hata affetmeyen (risk), baştan sona doğrulama isteyen ya da çok parçalı ve belirsiz iş
- * - low: küçük, risksiz, kontrol gerektirmeyen iş
+ * - low: tek küçük iş, hatası en fazla küçük zarar (buton rengi, ad değiştirme, commit), kontrol gerekmez
  * - medium: geri kalan her şey (önerilen varsayılan)
  */
 export const seviyeHesapla = (b: Boyutlar): Seviye => {
   if (b.kapsam >= 3 && (b.sure >= 2 || b.risk >= 2)) return b.enIyisi ? 'max' : 'xhigh'
   if (b.risk >= 2 || b.dogrulama >= 2 || (b.kapsam >= 2 && b.belirsizlik >= 1)) return 'high'
-  if (b.kapsam === 0 && b.risk === 0 && b.dogrulama === 0) return 'low'
+  if (b.kapsam === 0 && b.risk <= 1 && b.dogrulama === 0) return 'low'
   return 'medium'
 }
 
@@ -130,7 +130,7 @@ export const cevabiCoz = (cevap: string): Tavsiye | undefined => {
         typeof o.why === 'string' ? o.why.trim().replace(/[.!…\s]+$/, '').slice(0, 90) : ''
       const yeniIs = {
         ...(typeof o.new_task === 'boolean' ? { yeniIs: o.new_task } : {}),
-        ...(o.retry === true ? { tekrar: true } : {}),
+        ...(typeof o.retry === 'boolean' ? { tekrar: o.retry } : {}),
       }
       if (typeof o.risk === 'number' || typeof o.scope === 'number') {
         const boyut: Boyutlar = {
@@ -168,7 +168,15 @@ const BUYUK = kelime(
 const RISK_GERI_DONUSSUZ = kelime(
   'canli (?:ortam|sistem|veritabani)', 'production (?:database|db|server|data|environment)',
   'deploy (?:to )?prod', 'prod ortam', 'veritabanini sil', 'drop table', 'force push',
-  'odeme (?:al|yap|sistemi)',
+  'odeme (?:al|yap|sistemi)', 'canliya (?:al|cik|yukle|tasi|gonder)', 'yayina (?:al|cik)',
+  '(?:to|on|in) prod(?:uction)?\\b', 'drop (?:the )?(?:\\w+ )?(?:table|database)',
+  '(?:kayit|veri|tablo|musteri|kullanici|fatura|siparis)\\w* (?:\\w+ )?(?:sil|temizle|bosalt)(?:in|elim)?\\b',
+  'delete (?:all |the )*(?:\\w+ )?(?:records|rows|data|tables?|users|customers)',
+)
+/** Yalnız görünüş: "fatura ekranındaki butonun rengi" para işi değildir. */
+const GORUNUM = kelime(
+  'ren[gk]', 'ortala', 'hizala', 'yazi tipi', 'font', 'ikon', 'kenar boslu', 'colou?r', 'align', 'padding',
+  'margin', 'icon',
 )
 const RISK = kelime(
   'finans', 'muhasebe', 'bordro', 'vergi', 'fatura', 'hukuk', 'sozlesme', 'yasal', 'kvkk', 'gdpr',
@@ -177,7 +185,7 @@ const RISK = kelime(
 )
 const DOGRULAMA = kelime(
   'kontrol et', 'dogrula', 'denetle', 'sagla(?:ma)? yap', 'gozden gecir', 'incele', 'test et',
-  'hata ayikla', 'neden (?:boyle|calismiyor|oldu|iyi|kotu)', 'kok neden', 'verify', 'audit', 'review',
+  'hata ayikla', 'neden(?:i|ini) (?:bul|arastir)', 'neden (?:boyle|calismiyor|oldu|iyi|kotu)', 'kok neden', 'verify', 'audit', 'review',
   'debug', 'root cause', 'why (?:is|does|did)',
 )
 const TASARIM = kelime(
@@ -185,10 +193,10 @@ const TASARIM = kelime(
   'design (?:a|the)', 'create (?:a )?(?:skill|agent)',
 )
 const KUCUK = kelime(
-  'beyin firtinasi', 'fikir (?:ver|uret|bul|listesi)', 'fikirler', 'kisaca', 'kisa (?:bir )?ozet',
+  'beyin firtinasi', 'fikir (?:ver|uret|bul|listesi)', 'fikri (?:ver|uret|bul)', 'fikirler', 'kisaca', 'kisa (?:bir )?ozet',
   'ozetle', 'yeniden yaz', 'tekrar yaz', 'daha kisa', 'kisalt', 'cevir', 'tercume', 'sirala',
   'duzenle(?:r)? misin', 'yeniden adlandir', 'adini degistir', 'baslik oner', 'isim oner',
-  'kaba taslak', 'taslak cikar', 'yazim hata', 'imla', 'brainstorm', 'ideas', 'rephrase', 'rewrite',
+  'commit (?:at|et|le)', 'kaba taslak', 'taslak cikar', 'yazim hata', 'imla', 'brainstorm', 'ideas', 'rephrase', 'rewrite',
   'shorten', 'summari[sz]e', 'translate', 'rename', 'typo', 'sort',
 )
 const EN_IYISI = kelime(
@@ -196,7 +204,7 @@ const EN_IYISI = kelime(
   'no matter the cost', 'cost doesn.?t matter',
 )
 
-type Neden = 'buyuk' | 'risk' | 'dogrulama' | 'tasarim' | 'kucuk' | 'kisa' | 'gunluk' | 'devam' | 'tekrar'
+type Neden = 'buyuk' | 'risk' | 'dogrulama' | 'tasarim' | 'kucuk' | 'gunluk' | 'devam' | 'tekrar'
 
 const GEREKCE: Record<Dil, Record<Neden, string>> = {
   tr: {
@@ -205,7 +213,6 @@ const GEREKCE: Record<Dil, Record<Neden, string>> = {
     dogrulama: 'Baştan sona kontrol isteyen iş',
     tasarim: 'Çok parçalı, tasarım kararı isteyen iş',
     kucuk: 'Hızlı, kısa ve basit bir iş',
-    kisa: 'Kısa ve basit bir istek',
     gunluk: 'Günlük, standart bir iş',
     devam: 'Süren işin devamı',
     tekrar: 'Düzelmeyen iş tekrar istendi: kök neden gerekiyor',
@@ -216,7 +223,6 @@ const GEREKCE: Record<Dil, Record<Neden, string>> = {
     dogrulama: 'Needs end-to-end checking',
     tasarim: 'Multi-part work with design decisions',
     kucuk: 'A quick, short, simple task',
-    kisa: 'A short, simple request',
     gunluk: 'Everyday, standard work',
     devam: 'Continues the current task',
     tekrar: 'Asked again after it did not work: needs the root cause',
@@ -227,12 +233,13 @@ const GEREKCE: Record<Dil, Record<Neden, string>> = {
 export const yerelBoyutlar = (metin: string): { boyut: Boyutlar; neden: Neden } => {
   const s = sade(metin)
   const buyuk = BUYUK.test(s)
-  const risk = RISK_GERI_DONUSSUZ.test(s) ? 3 : RISK.test(s) ? 2 : 0
   const dogrulama = DOGRULAMA.test(s) ? 2 : 0
+  const gorunum = GORUNUM.test(s) && !dogrulama
+  const risk = RISK_GERI_DONUSSUZ.test(s) ? 3 : RISK.test(s) && !gorunum ? 2 : 0
   const tasarim = TASARIM.test(s)
   const kucuk = KUCUK.test(s)
-  const kisa = s.length < 60 && !/\n/.test(metin)
-  const kapsam = buyuk ? 3 : tasarim ? 2 : kucuk || (kisa && !risk && !dogrulama) ? 0 : 1
+  // Kısa mesaj küçük iş demek değildir ("teklif modülüne revizyon takibi ekle"): tanınmayan iş Medium kalır.
+  const kapsam = buyuk ? 3 : tasarim ? 2 : kucuk || (gorunum && s.length < 60) ? 0 : 1
   const boyut: Boyutlar = {
     risk,
     kapsam,
@@ -249,11 +256,9 @@ export const yerelBoyutlar = (metin: string): { boyut: Boyutlar; neden: Neden } 
         ? 'dogrulama'
         : tasarim
           ? 'tasarim'
-          : kucuk
+          : kapsam === 0
             ? 'kucuk'
-            : kapsam === 0
-              ? 'kisa'
-              : 'gunluk'
+            : 'gunluk'
   return { boyut, neden }
 }
 
@@ -282,12 +287,13 @@ export const yerelYeniIs = (metin: string): boolean => {
 
 export const tekrarGerekcesi = (dil: Dil): string => GEREKCE[dil].tekrar
 
-// "Hâlâ olmadı", "yine aynı hata", "still broken": daha önce istenen şey tutmadı.
+// "Hâlâ olmadı", "yine aynı hata", "still broken": daha önce istenen şey tutmadı. Yalnız açık şikâyetler:
+// "yine aynı şekilde uygula", "tekrar bak", "aynı sonuç çıktı, süper" tekrar sayılmaz.
 const TEKRAR = new RegExp(
-  '\\b(?:hala (?:olmadi|calismiyor|ayni|duzelmedi|hata)|yine (?:olmadi|ayni|calismadi|hata)|olmadi yine|duzelmedi|' +
-    'ayni (?:hata|sonuc|sorun)|tekrar (?:dene|bak|duzelt)|gene (?:olmadi|ayni)|cozulmedi|' +
-    "still (?:broken|not|fails|failing|the same|doesn.?t|does not|isn.?t|is not)|same (?:error|issue|result|problem)|" +
-    "didn.?t (?:work|fix)|did not (?:work|fix)|doesn.?t work|does not work|not fixed|try again)",
+  '\\b(?:hala (?:olmadi|calismiyor|ayni|duzelmedi|hata)|yine (?:olmadi|calismadi|hata|duzelmedi)|olmadi yine|duzelmedi|' +
+    'ayni (?:hata|sorun)(?:yi|u)?\\b|gene (?:olmadi|calismadi|hata)|cozulmedi|' +
+    "still (?:broken|not (?:work|fix)|fails|failing|the same|doesn.?t|does not|isn.?t work|is not work)|same (?:error|issue|problem)|" +
+    "didn.?t (?:work|fix)|did not (?:work|fix)|doesn.?t work|does not work|not fixed)",
 )
 
 const kelimeler = (s: string): Set<string> =>

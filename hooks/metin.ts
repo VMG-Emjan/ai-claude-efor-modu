@@ -102,9 +102,9 @@ const tr = {
       ],
       [
         '/efor aç · /efor kapat',
-        '/efor sor: efor uymazsa iş başlamadan sorar (varsayılan)',
+        '/efor sor: efor uymazsa iş başlamadan sorar',
         '/efor öneri: yalnızca öneri şeridi gösterir, sormaz',
-        '/efor oto: önerilen eforu her tura kendisi uygular (Max yerine en fazla Extra)',
+        '/efor oto: önerilen eforu her tura kendisi uygular, Max yerine en fazla Extra (varsayılan)',
         '/efor yerel · /efor model: sınıflandırmayı yerel kurallarla ya da Haiku ile yapar',
         '/efor oto-model aç · kapat: modeli de güvenli durumlarda kendisi seçer',
         '/efor baglam <0-10>: kaç önceki mesaj turunu okusun (varsayılan 3, 0 kapalı)',
@@ -234,9 +234,9 @@ const en: Metin = {
       ],
       [
         '/efor on · /efor off',
-        '/efor ask: asks before the turn when the effort does not fit (default)',
+        '/efor ask: asks before the turn when the effort does not fit',
         '/efor suggest: only shows the suggestion banner',
-        '/efor auto: applies the recommended effort to each turn (at most Extra)',
+        '/efor auto: applies the recommended effort to each turn, at most Extra (default)',
         '/efor local · /efor model: classify with local rules or with Haiku',
         '/efor auto-model on · off: also picks the model when it is safe',
         '/efor context <0-10>: how many previous turns to read (default 3, 0 off)',

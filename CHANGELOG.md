@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.4.0
+
+- **Auto mode is now the default.** A new install applies the recommended effort to each
+  turn without `/efor auto`. A mode you picked before (`ask`, `suggest`) is kept.
+- While auto mode is on, a line above the prompt always says so. Before, nothing showed
+  when the effort already fit, so the mode looked off in a new session.
+- **Small tasks run on Low.** One small thing whose mistake costs little (a button colour,
+  a rename, a commit) is now Low; before, any risk above zero made it Medium.
+- **Fewer false retries.** When Haiku has read the previous messages, its answer decides.
+  The keywords only speak when it could not, and only match clear complaints: "apply it
+  the same way to the other page" no longer raises the effort.
+- **Your rules have the last word.** An `at-most` rule now also limits the task lock and
+  retries.
+- **Better keyword fallback.** A short message is no longer assumed to be a small task,
+  "go live" and "delete the customer records" are High, and a colour change on an invoice
+  screen is Low.
+- If Haiku does not answer within 6 seconds, the turn uses the keyword rules; before, it
+  kept your current effort.
+
 ## 0.3.0
 
 - **Conversation context setting:** the classifier reads the last N turns (your

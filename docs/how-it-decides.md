@@ -20,12 +20,12 @@ gets the same answer:
 | Extra | scope 3 **and** (duration 2 **or** risk ≥ 2) |
 | Max | as Extra, **and** the user explicitly wants the best one-shot result regardless of cost |
 | High | risk ≥ 2, **or** verify 2, **or** scope ≥ 2 with ambiguity ≥ 1 |
-| Low | scope 0, risk 0, verify 0 |
+| Low | scope 0, risk ≤ 1, verify 0 |
 | Medium | everything else (the recommended default) |
 
 The scores come from a small Haiku call (low effort, a few hundred tokens) that runs in
 the background. If Haiku doesn't answer, free local keyword rules produce the same
-dimensions instantly. Keywords match at word start, so `tax` matches *taxes* but not
+dimensions instantly; a request they don't recognise stays on Medium. Keywords match at word start, so `tax` matches *taxes* but not
 *taxi*, and `auth` no longer matches *author*.
 
 It also reads **the last few turns of the conversation** (3 by default: your last 3
@@ -42,7 +42,8 @@ When you ask again for something that did not work ("still broken", "same error"
 "hâlâ olmadı", or a request very close to one of your recent messages), the task is
 treated as a **retry**: it needs root-cause work, not the same quick answer. Each retry
 raises the effort one level above the task lock, at least High and at most Extra. Haiku
-flags retries too (`retry` in its answer); the keyword check works even without Haiku.
+decides this from the previous messages (`retry` in its answer); the keyword check is used
+only when Haiku did not answer or context is off.
 
 ### Task lock
 
@@ -64,5 +65,6 @@ Pin effort for a folder or for requests that mention a word:
 ```
 
 A folder rule matches the session's working folder, a word rule the request text.
+Rules are applied last, so an at-most rule also limits the task lock and retries.
 When an at-least and an at-most rule disagree, at-least wins (the safer side).
 Turkish forms also work: `/efor kural ekle klasör "Tekla MCP" en-az high`.

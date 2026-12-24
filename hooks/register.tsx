@@ -83,15 +83,20 @@ const hamSiniflandir = async (
       // yerel sınıflandırıcıya düş
     }
   }
+  return yerelTavsiye(metin, ayar.dil, gecmis)
+}
+
+/** Ücretsiz yerel ölçüm: Haiku kapalıyken, cevap vermezse ya da gecikirse. */
+const yerelTavsiye = (metin: string, dil: Dil, gecmis: Gecmis): Tavsiye => {
   // Kısa onayda ("evet yap") yerel kurallar asıl işi önceki cevaptan okur.
   const sonCevap = [...gecmis].reverse().find(m => m.rol === 'assistant')?.metin ?? ''
   const icerik = atlanirMi(metin) && sonCevap ? `${sonCevap.slice(-1500)}\n${metin}` : metin
-  return { ...yerelSiniflandir(icerik, ayar.dil), yeniIs: yerelYeniIs(metin) }
+  return { ...yerelSiniflandir(icerik, dil), yeniIs: yerelYeniIs(metin) }
 }
 
 type SonTavsiye = Tavsiye & { kural?: Kural }
 
-/** Kullanıcı kurallarını, sonra süren işin kilidini uygular. */
+/** Süren işin kilidini ve tekrar yükseltmesini, en son kullanıcı kurallarını uygular: son söz kişinindir. */
 const sonTavsiye = async (
   $: EngineInterface,
   t: Tavsiye,
@@ -99,15 +104,7 @@ const sonTavsiye = async (
   dil: Dil,
   gecmis: Gecmis = [],
 ): Promise<SonTavsiye> => {
-  const kurallar = await kurallariGetir($)
-  const kuralli = kurallar.length
-    ? kurallariUygula(t.seviye, kurallar, await calismaKlasoru($), metin)
-    : { seviye: t.seviye }
-  let sonuc: SonTavsiye = {
-    ...t,
-    seviye: kuralli.seviye,
-    ...(kuralli.kural ? { kural: kuralli.kural } : {}),
-  }
+  let sonuc: SonTavsiye = t
 
   // Aynı işin devamında seviye aşağı zıplamaz; yukarı çıkabilir.
   const { kilit } = await read($, oturum)
@@ -117,7 +114,9 @@ const sonTavsiye = async (
 
   // Düzelmeyen bir şey yeniden istendi: işin devamıdır ve her tekrar bir kademe yükseltir.
   const oncekiIstekler = gecmis.filter(m => m.rol === 'user').map(m => m.metin)
-  if (t.tekrar || tekrarMi(metin, oncekiIstekler)) {
+  // Haiku önceki mesajları gördüyse kararı onundur; anahtar kelimeler yalnız o bakamadıysa konuşur.
+  const haikuBakti = gecmis.length > 0 && t.tekrar !== undefined
+  if (t.tekrar || (!haikuBakti && tekrarMi(metin, oncekiIstekler))) {
     sonuc = {
       ...sonuc,
       tekrar: true,
@@ -126,7 +125,11 @@ const sonTavsiye = async (
       gerekce: tekrarGerekcesi(dil),
     }
   }
-  return sonuc
+
+  const kurallar = await kurallariGetir($)
+  if (kurallar.length === 0) return sonuc
+  const { seviye, kural } = kurallariUygula(sonuc.seviye, kurallar, await calismaKlasoru($), metin)
+  return { ...sonuc, seviye, ...(kural ? { kural } : {}) }
 }
 
 const tamSiniflandir = async (
@@ -170,6 +173,8 @@ const KULLANICI = new Set(['composer', 'bridge', 'sdk'])
 type Bekleyen = {
   sira: number
   is: Promise<SonTavsiye | undefined>
+  /** Haiku tur başlayana kadar yetişmezse kullanılan yerel tavsiye. */
+  yedek: () => Promise<SonTavsiye>
   tavsiye?: SonTavsiye
   /** İsteğin turunun ilk adımında görülen efor. */
   mevcut?: Seviye
@@ -266,9 +271,11 @@ async function degerlendir($: EngineInterface, b: Bekleyen): Promise<void> {
   $.ui.status(t.seviye === mevcut ? m.durumUygun(mevcut) : m.durumUyumsuz(t.seviye, mevcut))
 }
 
-/** Tur başında tavsiyeyi bekler (en fazla birkaç saniye; Haiku yavaşsa turu tutmaz). */
-const tavsiyeBekle = async ($: EngineInterface, b: Bekleyen): Promise<SonTavsiye | undefined> =>
-  b.tavsiye ?? (await Promise.race([b.is, $.clock.sleep(SORU_BEKLEME_MS).then(() => undefined)]))
+/** Tur başında tavsiyeyi bekler (en fazla birkaç saniye); Haiku yetişmezse yerel kurallar karar verir. */
+const tavsiyeBekle = async ($: EngineInterface, b: Bekleyen): Promise<SonTavsiye> =>
+  b.tavsiye ??
+  (await Promise.race([b.is, $.clock.sleep(SORU_BEKLEME_MS).then(() => undefined)])) ??
+  (await b.yedek())
 
 /** Sor modu: efor uymuyorsa iş başlamadan sorar. Üçüncü seçenek bu oturumda sormayı kapatır. */
 async function sor($: EngineInterface, b: Bekleyen, t: SonTavsiye, simdiki: Seviye, dil: Dil) {
@@ -393,19 +400,21 @@ async function istegiBaslat($: EngineInterface, metin: string) {
     kilit && onayMi(metin)
       ? { seviye: kilit.seviye, gerekce: devamGerekcesi(ayar.dil), kaynak: 'yerel', yeniIs: false }
       : undefined
+  // Geçmiş, mesaj sohbete eklenmeden okunur: yoksa istek kendisinin tekrarı sanılabilir.
+  const gecmis = devam ? [] : await gecmisOku($, ayar.baglam)
   const is: Promise<SonTavsiye | undefined> = devam
     ? Promise.resolve(devam)
-    : gecmisOku($, ayar.baglam)
-        .then(gecmis => tamSiniflandir($, metin, ayar, gecmis))
-        .catch(() => undefined)
+    : tamSiniflandir($, metin, ayar, gecmis).catch(() => undefined)
+  const yedek = () => sonTavsiye($, yerelTavsiye(metin, ayar.dil, gecmis), metin, ayar.dil, gecmis)
   // `tur` burada sıfırlanmaz: kuyruktaki bir istek, süren turun yeniden yazımını bozmamalı.
-  const b: Bekleyen = { sira: ++sayac, is, metin }
+  const b: Bekleyen = { sira: ++sayac, is, yedek, metin }
   bekleyen = b
   await update($, oneri, () => null)
   void is
     .then(t => {
       if (t && bekleyen === b) {
-        b.tavsiye = t
+        // Tur yedek tavsiyeyle başladıysa geç gelen cevap onu değiştirmez.
+        b.tavsiye ??= t
         return degerlendir($, b)
       }
     })
@@ -569,6 +578,12 @@ async function eforKomutu($: EngineInterface, arg: string): Promise<string> {
 // ---------------------------------------------------------------- şerit (istem kutusunun üstü)
 
 type SeritGirdisi = Parameters<EngineInterface['ui']['resolve']>[0]
+
+/** Oto mod açıkken gösterilecek öneri yoksa: modun açık olduğunu söyleyen tek satır. */
+function otoSatiri($: EngineInterface, e: SeritGirdisi, ayar: Ayar) {
+  const { Text } = $.ui.resolve(e)
+  return <Text dimColor>{METIN[ayar.dil].baslik(ayar)}</Text>
+}
 
 function serit($: EngineInterface, e: SeritGirdisi, o: Oneri, dil: Dil) {
   const m = METIN[dil]
@@ -800,15 +815,16 @@ export const register: Register = on => {
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     let o: Oneri | null = null
-    let dil: Dil = 'tr'
+    let ayar: Ayar | undefined
     try {
       o = await read($, oneri)
-      dil = (await ayarOku($)).dil
+      ayar = await ayarOku($)
     } catch {
       // okunamazsa şerit çizilmez, istem alanı bozulmaz
     }
-    if (!o || e.props.hasSurvey) return next(e)
-    return serit($, e, o, dil)
+    if (e.props.hasSurvey) return next(e)
+    if (o) return serit($, e, o, ayar?.dil ?? 'en')
+    return ayar?.acik && ayar.mod === 'oto' ? otoSatiri($, e, ayar) : next(e)
   })
 
   on('command.run', { command: 'efor' }, async ($, e) => ({ text: await eforKomutu($, e.args.trim()) }))
