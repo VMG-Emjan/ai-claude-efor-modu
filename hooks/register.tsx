@@ -19,7 +19,7 @@ import { bosIstatistik, tahmin, turEkle, turKaydi } from './istatistik'
 import { kurallariUygula } from './kurallar'
 import type { Kural } from './kurallar'
 import { METIN } from './metin'
-import type { Ayar, Mod } from './metin'
+import type { Ayar, Mod, UltracodeModu } from './metin'
 import { aile, devamModeli, modelKarari } from './model'
 import { PANE, paneliCiz } from './panel'
 import {
@@ -38,6 +38,8 @@ import {
   tekrarGerekcesi,
   tekrarMi,
   tekrarSeviyesi,
+  ultracodeUygunMu,
+  ultracodeYazildiMi,
   yerelSiniflandir,
   yerelYeniIs,
 } from './siniflandir'
@@ -197,6 +199,8 @@ type Bekleyen = {
   metin?: string
   /** İşin devamıysa, süren işin kilit seviyesi. */
   kilitSeviyesi?: Seviye
+  /** İş ultracode ile yapılacak: kişi yazdı, soruya evet dedi ya da ayarı Oto. */
+  ultracode?: boolean
 }
 
 // Her oturum kendi sürecinde çalışır: bu değişkenler o oturumundur. Yeniden yüklemede
@@ -256,6 +260,7 @@ async function degerlendir($: EngineInterface, b: Bekleyen): Promise<void> {
       durum: 'oto',
       tavsiye: b.uygulanan ?? mevcut,
       ...(b.uygulananModel ? { uygulananModel: b.uygulananModel } : {}),
+      ...(b.ultracode ? { ultracode: true } : {}),
       ...(b.modelOneri ? { model: b.modelOneri } : {}),
     }
     await update($, oneri, () => v)
@@ -312,6 +317,64 @@ async function sor($: EngineInterface, b: Bekleyen, t: SonTavsiye, simdiki: Sevi
   } else {
     b.reddedildi = true
   }
+}
+
+/** Süren işte ultracode sorusuna hayır denildi: devam mesajlarında yeniden sorulmaz. */
+let ultracodeRed = false
+
+// Modele giden not kişinin gerçek seçimini anlatır; kişinin mesajına dokunulmaz, onun yazdığı gibi gösterilmez.
+const ULTRACODE_NOTU: Record<'oto' | 'sor', string> = {
+  oto: "The user has the efor-modu plugin's Ultracode setting on Auto. With it they ask that large requests, as judged by the plugin, be done with multi-agent orchestration, and this request was judged large. Treat this as the user's opt-in to the Workflow tool for this request only; it is not session-wide ultracode.",
+  sor: "Before this request started, the efor-modu plugin asked the user whether to do it with ultracode (multi-agent orchestration with the Workflow tool, which uses more tokens). The user answered yes. Treat this as the user's opt-in to the Workflow tool for this request only; it is not session-wide ultracode.",
+}
+
+const workflowVarMi = async ($: EngineInterface): Promise<boolean> => {
+  try {
+    return (await $.tool.list()).some(a => a.name === 'Workflow')
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Büyük ve parçalara bölünebilen işte ultracode'u ister: ayar Oto ise sormadan, Sor ise kişi evet derse.
+ * İstek modele gitmeden karar verilmelidir; bu yüzden tavsiye burada beklenir (tur başında yeniden beklenmez).
+ * Workflow'un kendi izin sorusu ve sınırları aynen kalır.
+ */
+async function ultracodeKarari(
+  $: EngineInterface,
+  b: Bekleyen,
+  metin: string,
+  turSuruyor: boolean,
+): Promise<string | undefined> {
+  if (ultracodeYazildiMi(metin)) {
+    b.ultracode = true
+    return undefined
+  }
+  const { ultracode, dil } = await ayarOku($)
+  if (ultracode === 'kapali' || turSuruyor || !(await workflowVarMi($))) return undefined
+  const t = await tavsiyeBekle($, b)
+  b.tavsiye ??= t
+  if (t.yeniIs !== false) ultracodeRed = false
+  if (!ultracodeUygunMu(t.boyut)) return undefined
+  if (ultracode === 'sor') {
+    const { ultracodeSorma } = await read($, oturum)
+    if (ultracodeSorma || ultracodeRed) return undefined
+    const m = METIN[dil]
+    let secim = m.ultraHayir
+    try {
+      secim = await $.ui.ask(m.ultraSoru, { options: [m.ultraEvet, m.ultraHayir, m.sorma], header: 'Ultracode' })
+    } catch {
+      // kapatıldıysa ya da soracak kimse yoksa normal devam
+    }
+    if (secim === m.sorma) await update($, oturum, o => ({ ...o, ultracodeSorma: true }))
+    if (secim !== m.ultraEvet) {
+      ultracodeRed = true
+      return undefined
+    }
+  }
+  b.ultracode = true
+  return ULTRACODE_NOTU[ultracode]
 }
 
 /** Bir istek için öneri sayacını en fazla bir kez artırır. */
@@ -424,7 +487,9 @@ async function turBasi($: EngineInterface, b: Bekleyen, turnId: string, gorulen:
   const kisi = await kisiEforu($, gorulen)
   const { sorma, kilit } = await read($, oturum)
   const bekle = (ayar.mod !== 'oneri' && !(ayar.mod === 'sor' && sorma)) || ayar.modelOto
-  const t = bekle ? await tavsiyeBekle($, b) : b.tavsiye
+  let t = bekle ? await tavsiyeBekle($, b) : b.tavsiye
+  // Ajanları yöneten ana model az düşünürse ultracode zayıflar: en az High (kişinin kuralı yine üstündür).
+  if (t && b.ultracode && !t.kural && SIRA[t.seviye] < SIRA.high) t = { ...t, seviye: 'high' }
   if (t) {
     b.tavsiye = t
     if (ayar.mod === 'sor' && !sorma && t.seviye !== simdiki) await sor($, b, t, simdiki, ayar.dil)
@@ -450,9 +515,9 @@ async function turBasi($: EngineInterface, b: Bekleyen, turnId: string, gorulen:
 }
 
 /** Yeni bir isteğin sınıflandırmasını arka planda başlatır. */
-async function istegiBaslat($: EngineInterface, metin: string) {
+async function istegiBaslat($: EngineInterface, metin: string): Promise<Bekleyen | undefined> {
   const ayar = await ayarOku($)
-  if (!ayar.acik) return
+  if (!ayar.acik) return undefined
 
   // Süren işe kısa onay ("evet", "devam"): Haiku çağrılmaz, iş kilidin seviyesinde sürer.
   const { kilit } = await read($, oturum)
@@ -481,6 +546,7 @@ async function istegiBaslat($: EngineInterface, metin: string) {
     .catch(() => {
       // oturum kapanmış ya da eklenti yeniden yüklenmiş olabilir
     })
+  return b
 }
 
 // ---------------------------------------------------------------- token kaydı
@@ -557,6 +623,7 @@ const OTO_MODEL =
   /^(?:oto[- ]?model|model[- ]?oto|auto[- ]?model|model[- ]?auto)(?: (ac|acik|on|kapat|kapali|off))?$/
 const DIL = /^(?:dil|lang|language) (en|tr|english|ingilizce|turkce|turkish)$/
 const SECICI = /^(?:secici|picker)(?: (ac|acik|on|kapat|kapali|off))?$/
+const ULTRACODE = /^ultracode (oto|otomatik|auto|sor|ask|kapat|kapali|off)$/
 const PANEL = /^(?:panel|pane|ayarlar|settings)(?: (ac|on|kapat|off))?$/
 const BAGLAM = /^(?:baglam|context)(?: (\S+))?$/
 const KURAL = /^(?:kural|kurallar|rule|rules)(?: |$)/
@@ -603,6 +670,15 @@ async function acKapa($: EngineInterface, ayar: Ayar, acik: boolean): Promise<st
   return METIN[ayar.dil].kapandi
 }
 
+async function ultracodeAyarla($: EngineInterface, ayar: Ayar, ultracode: UltracodeModu): Promise<string> {
+  await ayarYaz($, ayar, { ultracode })
+  if (ultracode === 'sor') {
+    ultracodeRed = false
+    await update($, oturum, ({ ultracodeSorma: _eski, ...o }) => o)
+  }
+  return METIN[ayar.dil].ultraAyarlandi(ultracode)
+}
+
 async function eforKomutu($: EngineInterface, arg: string): Promise<string> {
   const k = sade(arg)
   const ayar = await ayarOku($)
@@ -619,6 +695,10 @@ async function eforKomutu($: EngineInterface, arg: string): Promise<string> {
     const kapat = ['kapat', 'kapali', 'off'].includes(secici[1] ?? '')
     await ayarDegistir($, ayar, { secici: !kapat })
     return kapat ? m.seciciKapali : m.seciciAcik
+  }
+  const ultra = k.match(ULTRACODE)?.[1]
+  if (ultra) {
+    return ultracodeAyarla($, ayar, ['sor', 'ask'].includes(ultra) ? 'sor' : ['kapat', 'kapali', 'off'].includes(ultra) ? 'kapali' : 'oto')
   }
   const mod = await modKomutu($, ayar, k)
   if (mod) return mod
@@ -703,6 +783,7 @@ function serit($: EngineInterface, e: SeritGirdisi, o: Oneri, dil: Dil) {
           <Text>
             <Text bold color="claude">⚡ {ad} · {dil === 'en' ? 'auto' : 'oto'} </Text>
             {m.otoBanner(o.tavsiye)}
+            {o.ultracode ? ` ${m.ultraBanner}` : ''}
             {o.uygulananModel ? ` ${m.modelUygulandi(o.uygulananModel)}` : ''}
             {hedefModel ? ` ${m.modelOneri(hedefModel, yukariModel)}` : ''}
           </Text>
@@ -791,12 +872,14 @@ export const register: Register = on => {
 
   on('prompt.submit', async ($, e, next) => {
     if (e.command || e.isMeta || !KULLANICI.has(e.origin.kind) || bosMu(e.text)) return next(e)
+    let not: string | undefined
     try {
-      await istegiBaslat($, e.text)
+      const b = await istegiBaslat($, e.text)
+      if (b) not = await ultracodeKarari($, b, e.text, e.turnId !== undefined)
     } catch {
       // efor modu hiçbir zaman kişinin mesajını durdurmaz
     }
-    return next(e)
+    return next(not ? { ...e, context: [...(e.context ?? []), not] } : e)
   })
 
   on('turn.step', async function* ($, e, next) {
@@ -918,6 +1001,11 @@ export const register: Register = on => {
       secici: async () => {
         const a = await ayarOku($)
         await ayarDegistir($, a, { secici: !a.secici })
+      },
+      ultracode: async (u: UltracodeModu) => {
+        const a = await ayarOku($)
+        await ultracodeAyarla($, a, u)
+        if (!a.acik) await acKapa($, { ...a, ultracode: u }, true)
       },
       dil: async () => {
         const a = await ayarOku($)

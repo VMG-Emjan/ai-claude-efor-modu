@@ -9,9 +9,9 @@
 Every request is measured on five dimensions and matched to an effort level, Low to Max.<br />
 It tells you, asks you, or switches for you when your current setting doesn't fit.
 
-[![Version](https://img.shields.io/badge/version-0.5.0-4493f8?style=flat-square)](.claude-plugin/plugin.json)
+[![Version](https://img.shields.io/badge/version-0.6.0-4493f8?style=flat-square)](.claude-plugin/plugin.json)
 [![CI](https://img.shields.io/github/actions/workflow/status/VMG-Emjan/ai-claude-efor-modu/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/VMG-Emjan/ai-claude-efor-modu/actions/workflows/ci.yml)
-[![Tests](https://img.shields.io/badge/tests-54%20passing-2ea44f?style=flat-square)](docs/development.md)
+[![Tests](https://img.shields.io/badge/tests-61%20passing-2ea44f?style=flat-square)](docs/development.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-2ea44f?style=flat-square)](LICENSE)
 [![Claude Code plugin](https://img.shields.io/badge/Claude%20Code-plugin-d97757?style=flat-square)](.claude-plugin/marketplace.json)
 [![TypeScript](https://img.shields.io/badge/TypeScript-hooks-3178c6?style=flat-square&logo=typescript&logoColor=white)](hooks)
@@ -65,6 +65,7 @@ classifier understands requests in both languages.
 | Task lock and retries | follow-ups never drop the level; retries climb to at least High ([details](docs/how-it-decides.md#task-lock)) |
 | Folder and word rules | `/efor rule add folder "Tekla MCP" at-least high` ([details](docs/how-it-decides.md#rules)) |
 | Model suggestions | optional auto model with strict downgrade rules ([details](docs/model-suggestions-and-auto-model.md)) |
+| Ultracode | Auto, Ask or Off for large tasks that split into parts ([details](docs/modes.md#ultracode)) |
 | Effort pane and stats | settings buttons, agents, tokens, estimated savings ([details](docs/effort-pane.md)) |
 
 ## Get started
@@ -117,7 +118,7 @@ Details: [How it decides](docs/how-it-decides.md) · [Design notes](docs/design-
 ## Quality
 
 - CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs `claude plugin validate .` and `claude plugin test .` on every push; the latest run on `main` passed.
-- 54 tests in `hooks/efor.test.tsx` and `hooks/v2.test.tsx` (classifier, level rule, task lock, retries, context setting, rules, model safety rules, savings, interface language); run them with `claude plugin test .`.
+- 61 tests in `hooks/efor.test.tsx` and `hooks/v2.test.tsx` (classifier, level rule, task lock, retries, context setting, rules, model safety rules, savings, interface language); run them with `claude plugin test .`.
 
 ## Known limitations
 

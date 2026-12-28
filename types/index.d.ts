@@ -16,6 +16,8 @@ export type Oneri = {
   model?: ModelAile
   /** Oto modelin bu tura uyguladığı model ailesi. */
   uygulananModel?: ModelAile
+  /** Bu iş ultracode (çok ajanlı çalışma) ile istendi. */
+  ultracode?: boolean
 }
 
 /** Süren işin kilidi: aynı işin devam mesajları bu seviyenin altına inmez. */
@@ -33,6 +35,8 @@ export type Kilit = {
 export type Oturum = {
   /** "Bu oturumda bir daha sorma" seçildi mi. */
   sorma: boolean
+  /** Ultracode sorusunda "bu oturumda bir daha sorma" seçildi mi. */
+  ultracodeSorma?: boolean
   kilit?: Kilit
   /** Seçici eşitlendiyse: kişinin kendi ayarı ve seçiciye bizim koyduğumuz seviye. */
   secici?: { kisi: Seviye; ayarlanan: Seviye }

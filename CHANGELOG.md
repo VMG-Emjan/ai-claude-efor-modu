@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.0
+
+- **Ultracode: Auto, Ask, Off.** For a large task that splits into independent parts, the
+  plugin can request ultracode (many agents through the Workflow tool) for that one task.
+  Ask is the default: it asks before the task starts. Set it in the pane or with
+  `/efor ultracode auto|ask|off`.
+- When a task runs with ultracode, or you type the word yourself, effort stays at High or
+  above.
+
 ## 0.5.0
 
 - **Settings in the pane.** `/efor pane` (or the Settings button above the prompt) now has

@@ -11,6 +11,8 @@ import {
   seviyeHesapla,
   tekrarMi,
   tekrarSeviyesi,
+  ultracodeUygunMu,
+  ultracodeYazildiMi,
   yerelSiniflandir,
   yerelYeniIs,
 } from './siniflandir'
@@ -64,6 +66,7 @@ type Kayit = {
   durumlar: (string | undefined)[]
   secici: string[]
   acilan: string[]
+  notlar: string[]
   saat: { advance: (ms: number) => Promise<unknown> }
 }
 
@@ -75,11 +78,11 @@ const kur = (
   on: any,
   cevaplar: string[],
   depo: Record<string, unknown> = {},
-  secenekler: { secim?: number; cwd?: string; mesajlar?: { role: string; text: string }[]; haikuSusar?: boolean; izin?: 'allow' | 'ask' } = {},
+  secenekler: { secim?: number; cwd?: string; mesajlar?: { role: string; text: string }[]; haikuSusar?: boolean; izin?: 'allow' | 'ask'; workflow?: boolean } = {},
 ) => {
   mock.store(on, { dil: 'tr', mod: 'sor', ...depo })
   const saat = mock.clock(on) as any
-  const k: Kayit = { saat, secici: [], acilan: [], sorular: [], komutlar: [], eforlar: [], modeller: [], askSorulari: [], durumlar: [] }
+  const k: Kayit = { saat, secici: [], acilan: [], notlar: [], sorular: [], komutlar: [], eforlar: [], modeller: [], askSorulari: [], durumlar: [] }
   on('model.complete', (_: unknown, e: { prompt: string }) => {
     const cevap = cevaplar[Math.min(k.sorular.length, cevaplar.length - 1)] ?? ''
     k.sorular.push(e.prompt)
@@ -120,7 +123,11 @@ const kur = (
     decision: e.tool.endsWith('set_session_effort') ? (secenekler.izin ?? 'ask') : 'allow',
   }))
   on('session.start', (_: unknown, e: { cwd: string }) => ({ cwd: e.cwd }))
-  on('prompt.submit', (_: unknown, e: { text: string }) => ({ text: e.text }))
+  on('tool.list', () => ({ value: secenekler.workflow ? [{ name: 'Workflow' }] : [] }) as any)
+  on('prompt.submit', (_: unknown, e: { text: string; context?: readonly string[] }) => {
+    k.notlar.push(...(e.context ?? []))
+    return { text: e.text }
+  })
   on('turn.step', async function* (
     _: unknown,
     e: { turnId: string; index: number; effort?: unknown; model?: unknown; agentId?: string },
@@ -327,7 +334,7 @@ test('boyutlu cevap çözülür, sınır dışı değerler kırpılır, new_task
     '{"risk":9,"scope":3,"verify":1,"duration":2,"ambiguity":-1,"best_one_shot":false,"new_task":false,"why":"Büyük iş."}',
   )
   expect(t?.seviye).toBe('xhigh')
-  expect(t?.boyut).toEqual({ risk: 3, kapsam: 3, dogrulama: 1, sure: 2, belirsizlik: 0, enIyisi: false })
+  expect(t?.boyut).toEqual({ risk: 3, kapsam: 3, dogrulama: 1, sure: 2, belirsizlik: 0, enIyisi: false, parcali: 0 })
   expect(t?.yeniIs).toBe(false)
   expect(t?.gerekce).toBe('Büyük iş')
 })
@@ -563,7 +570,7 @@ test('panel düğmeleri: modu aç/kapa, mod seç, dil değiştir', async ($, on)
   await bas('ayar-dil')
   expect(await etiket('ayar-acik')).toBe('On')
   await bas('ayar-oneri')
-  expect((await $.command.run(efor(''))).text.toLowerCase()).toContain('suggest')
+  expect((await $.command.run(efor(''))).text?.toLowerCase()).toContain('suggest')
 })
 
 test('şeritteki Ayarlar düğmesi paneli açar', async ($, on) => {
@@ -573,6 +580,89 @@ test('şeritteki Ayarlar düğmesi paneli açar', async ($, on) => {
   await ui.press({ key: 'ayarlar' })
   await ui.unmount()
   expect(k.acilan).toEqual(['efor'])
+})
+
+// ---------------------------------------------------------------- ultracode
+
+const DENETIM =
+  '{"risk":1,"scope":3,"verify":2,"duration":1,"ambiguity":0,"parallel":2,"best_one_shot":false,"new_task":true,"retry":false,"why":"tüm proje denetimi"}'
+const ultraKur = async ($: any, on: any, ultracode: string | undefined, secenekler: object = {}, cevap = DENETIM) => {
+  const k = kur(on, [cevap], { mod: 'oto', ...(ultracode ? { ultracode } : {}) }, { workflow: true, ...secenekler })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  return k
+}
+
+test('ultracode kararı: büyük ve bölünebilir iş; zor ama tek parça iş değil', () => {
+  expect(ultracodeUygunMu(cevabiCoz(DENETIM)?.boyut)).toBe(true)
+  expect(ultracodeUygunMu(cevabiCoz(DENETIM.replace('"parallel":2', '"parallel":0'))?.boyut)).toBe(false)
+  expect(ultracodeUygunMu(cevabiCoz(DENETIM.replace('"scope":3', '"scope":1'))?.boyut)).toBe(false)
+  expect(ultracodeUygunMu(undefined)).toBe(false)
+  expect(ultracodeUygunMu(yerelSiniflandir('tüm projeyi güvenlik açısından incele').boyut)).toBe(true)
+  expect(ultracodeUygunMu(yerelSiniflandir('fatura kdv hesabı yanlış, düzelt').boyut)).toBe(false)
+  expect(ultracodeYazildiMi('Ultracode ile yap')).toBe(true)
+  expect(ultracodeYazildiMi('`ultracode` ne demek')).toBe(false)
+})
+
+test('ultracode varsayılanı Sor: evet denirse not eklenir, hayır denirse eklenmez', async ($, on) => {
+  const k = await ultraKur($, on, undefined, { secim: 0 })
+  await $.prompt.submit(istem('Tüm projeyi baştan sona denetle'))
+  expect(k.askSorulari.length).toBe(1)
+  expect(k.notlar.length).toBe(1)
+  expect(k.notlar[0]).toContain('answered yes')
+  await adim($, 't1', 0, 'low')
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await bekle(async () => (await ui.find({ type: 'Text', text: /Ultracode istendi/ })) !== undefined)
+  await ui.unmount()
+})
+
+test('ultracode Sor: hayır ve "bir daha sorma"', async ($, on) => {
+  const k = await ultraKur($, on, 'sor', { secim: 2 })
+  await $.prompt.submit(istem('Tüm projeyi baştan sona denetle'))
+  await adim($, 't1', 0, 'low')
+  await $.turn.complete(turBitti('t1', 10))
+  await $.prompt.submit(istem('Yeni konu: bütün sistemi güvenlik için incele'))
+  expect(k.askSorulari.length).toBe(1)
+  expect(k.notlar).toEqual([])
+})
+
+test('ultracode Oto sormadan ister; Kapalı hiç karışmaz; Workflow yoksa istenmez', async ($, on) => {
+  const k = await ultraKur($, on, 'oto')
+  await $.prompt.submit(istem('Tüm projeyi baştan sona denetle'))
+  expect(k.askSorulari).toEqual([])
+  expect(k.notlar.length).toBe(1)
+  await adim($, 't1', 0, 'low')
+  await $.turn.complete(turBitti('t1', 10))
+  expect((await $.command.run(efor('ultracode kapat'))).text).toContain('kapalı')
+  await $.prompt.submit(istem('Yeni konu: bütün sistemi güvenlik için incele'))
+  expect(k.notlar.length).toBe(1)
+})
+
+test('ultracode: Workflow aracı yoksa Oto da not eklemez', async ($, on) => {
+  const k = await ultraKur($, on, 'oto', { workflow: false })
+  await $.prompt.submit(istem('Tüm projeyi baştan sona denetle'))
+  expect(k.notlar).toEqual([])
+})
+
+test('kişi ultracode yazdıysa sorulmaz ve efor High altına inmez', async ($, on) => {
+  const k = await ultraKur($, on, 'sor', {}, DUSUK)
+  await $.prompt.submit(istem('ultracode ile notları özetle'))
+  await adim($, 't1', 0, 'medium')
+  expect(k.askSorulari).toEqual([])
+  expect(k.notlar).toEqual([])
+  expect(k.eforlar).toEqual(['high'])
+})
+
+test('panelde ultracode düğmeleri: Oto, Sor, Kapalı', async ($, on) => {
+  await ultraKur($, on, undefined)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const secili = async (u: string) => (await ui.find({ type: 'Button', key: `ayar-ultra-${u}` }))?.props.variant
+  expect(await secili('sor')).toBe('primary')
+  await ui.press({ key: 'ayar-ultra-oto' })
+  await bekle(async () => (await secili('oto')) === 'primary')
+  await ui.press({ key: 'ayar-ultra-kapali' })
+  await bekle(async () => (await secili('kapali')) === 'primary')
+  expect(await secili('oto')).toBe('secondary')
+  await ui.unmount()
 })
 
 // ---------------------------------------------------------------- 6. model önerisi ve oto model

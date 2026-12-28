@@ -18,6 +18,8 @@ const MODEL: Record<ModelAile, { ad: string; a: string }> = {
 }
 
 export type Mod = 'sor' | 'oneri' | 'oto'
+/** Büyük, parçalara bölünebilen işlerde çok ajanlı çalışma: kendisi başlatır, sorar ya da karışmaz. */
+export type UltracodeModu = 'oto' | 'sor' | 'kapali'
 export type Ayar = {
   acik: boolean
   mod: Mod
@@ -27,6 +29,7 @@ export type Ayar = {
   panel: boolean
   /** Oto modda uygulamanın efor seçicisi de seçilen seviyeye getirilsin mi (yalnız kişi araca izin verdiyse). */
   secici: boolean
+  ultracode: UltracodeModu
   /** Bağlam olarak okunan önceki tur sayısı (0 kapalı). */
   baglam: number
 }
@@ -81,6 +84,16 @@ const tr = {
   hayir: (m: Seviye) => `${AD[m].ad} ile devam et`,
   sorma: 'Bu oturumda bir daha sorma',
   soruBasligi: 'Efor',
+  ultraSoru: 'Bu iş büyük ve parçalara bölünebiliyor. Ultracode ile yapayım mı? Birçok ajan çalışır, daha çok token harcar.',
+  ultraEvet: 'Evet, ultracode ile',
+  ultraHayir: 'Hayır, normal yap',
+  ultraBanner: 'Ultracode istendi.',
+  ultraAyarlandi: (u: UltracodeModu) =>
+    ({
+      oto: 'Ultracode oto: büyük ve parçalara bölünebilen işlerde sormadan istenir. Daha çok token harcar.',
+      sor: 'Ultracode sor: büyük ve parçalara bölünebilen işlerde başlamadan sorarım.',
+      kapali: 'Ultracode kapalı: önermem. Mesajına kendin yazarsan yine çalışır.',
+    })[u],
   durumTur: (t: Seviye) => `⚡ Efor modu: bu tur ${AD[t].ad}`,
   durumMevcut: (m: Seviye) => `⚡ Efor modu: ${AD[m].ad}`,
   durumOto: (t: Seviye) => `⚡ Efor modu · oto: bu tur ${AD[t].ad}`,
@@ -114,6 +127,7 @@ const tr = {
         '/efor istatistik: token kazancı ve dağılım',
         '/efor panel: ayar düğmelerini, ajanları ve eforlarını gösteren paneli açar',
         '/efor seçici aç · kapat: oto modda uygulamanın efor seçicisini de değiştirir (araca izin verdiysen)',
+        `/efor ultracode oto · sor · kapat: büyük işlerde çok ajanlı çalışma (şu an: ${{ oto: 'oto', sor: 'sor', kapali: 'kapalı' }[a.ultracode]})`,
         '/efor dil en · /efor dil tr: arayüz dili',
         '/efor <iş tarifi>: o iş için hangi eforun uygun olduğunu söyler',
       ],
@@ -181,6 +195,13 @@ const tr = {
   ayarEfor: 'Efor modu',
   ayarMod: 'Mod',
   ayarSecici: 'Seçiciyi eşitle',
+  ayarUltracode: 'Ultracode',
+  ultraAdi: { oto: 'Oto', sor: 'Sor', kapali: 'Kapalı' } as Record<UltracodeModu, string>,
+  ultraAciklama: {
+    oto: 'Büyük işi sormadan çok ajanla yapar; çok token harcar.',
+    sor: 'Büyük işlerde başlamadan sana sorar.',
+    kapali: 'Önermez; mesajına kendin yazabilirsin.',
+  } as Record<UltracodeModu, string>,
   ayarDil: 'Dil',
   ayarAcik: 'Açık',
   ayarKapali: 'Kapalı',
@@ -232,6 +253,16 @@ const en: Metin = {
   hayir: (m: Seviye) => `Keep ${AD[m].ad}`,
   sorma: "Don't ask again this session",
   soruBasligi: 'Effort',
+  ultraSoru: 'This is a large task that splits into parts. Run it with ultracode? Many agents work on it and it uses more tokens.',
+  ultraEvet: 'Yes, with ultracode',
+  ultraHayir: 'No, run it normally',
+  ultraBanner: 'Ultracode requested.',
+  ultraAyarlandi: (u: UltracodeModu) =>
+    ({
+      oto: 'Ultracode auto: large tasks that split into parts ask for it without a question. Uses more tokens.',
+      sor: 'Ultracode ask: I ask before a large task that splits into parts.',
+      kapali: 'Ultracode off: I do not suggest it. Typing the word yourself still works.',
+    })[u],
   durumTur: (t: Seviye) => `⚡ Effort mode: this turn ${AD[t].ad}`,
   durumMevcut: (m: Seviye) => `⚡ Effort mode: ${AD[m].ad}`,
   durumOto: (t: Seviye) => `⚡ Effort mode · auto: this turn ${AD[t].ad}`,
@@ -264,6 +295,7 @@ const en: Metin = {
         '/efor rule: folder and keyword rules',
         '/efor stats: token savings and distribution',
         '/efor pane: opens the pane with agents and their effort',
+        `/efor ultracode auto · ask · off: many agents for large tasks (now: ${{ oto: 'auto', sor: 'ask', kapali: 'off' }[a.ultracode]})`,
         '/efor picker on · off: in auto mode also moves the app\'s effort picker (if you allowed the tool)',
         '/efor lang en · /efor lang tr: interface language',
         '/efor <task description>: tells you which effort fits that task',
@@ -332,6 +364,13 @@ const en: Metin = {
   ayarEfor: 'Effort mode',
   ayarMod: 'Mode',
   ayarSecici: 'Sync the picker',
+  ayarUltracode: 'Ultracode',
+  ultraAdi: { oto: 'Auto', sor: 'Ask', kapali: 'Off' } as Record<UltracodeModu, string>,
+  ultraAciklama: {
+    oto: 'Runs large tasks with many agents, no question; uses many tokens.',
+    sor: 'Asks you before a large task.',
+    kapali: 'Never suggests it; you can still type it.',
+  } as Record<UltracodeModu, string>,
   ayarDil: 'Language',
   ayarAcik: 'On',
   ayarKapali: 'Off',

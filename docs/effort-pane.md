@@ -5,7 +5,7 @@
 
 `/efor pane` opens a side pane (it reopens in later sessions; `/efor pane off` closes it):
 
-- **Settings** — buttons for effort mode on/off, the mode, picker sync and language. The
+- **Settings** — buttons for effort mode on/off, the mode, ultracode, picker sync and language. The
   Settings button above the prompt opens the pane too
 - **Effort level** — the level in use with a five-step bar, the model and the task lock
 - **Agents** — every subagent of the session with its type, effort, model, output

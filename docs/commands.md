@@ -13,6 +13,7 @@
 | `/efor rule …` | Folder and keyword rules |
 | `/efor stats` | Token savings and level distribution |
 | `/efor pane` · `/efor pane off` | Opens / closes the effort pane (settings buttons, agents, tokens) |
+| `/efor ultracode auto` · `ask` · `off` | Many agents for large tasks ([details](modes.md#ultracode)) |
 | `/efor picker on` · `/efor picker off` | Picker sync on / off ([details](modes.md#picker-sync)) |
 | `/efor context <0-10>` | How many previous turns the classifier reads (default 3, 0 off) |
 | `/efor lang en` · `/efor lang tr` | Interface language (English by default) |

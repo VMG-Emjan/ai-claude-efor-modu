@@ -26,3 +26,20 @@ or the button in the pane turns the sync off.
 
 The plugin remembers the level you had picked. Token estimates compare with that level, and
 the picker goes back to it in that chat when you leave auto mode or turn the sync off.
+
+## Ultracode
+
+Effort sets how much Claude thinks. Ultracode sets how the work is done: Claude splits it
+between many agents and has the results checked. It suits large work with independent
+parts, such as auditing a whole codebase or changing hundreds of files. It uses many more
+tokens, so a hard but single problem gets higher effort instead.
+
+| Setting | On a large task that splits into parts |
+| --- | --- |
+| **ask** (default) | Asks before the task starts |
+| **auto** | Requests ultracode without asking |
+| **off** | Never suggests it; typing `ultracode` yourself still works |
+
+The plugin adds a note to that one message that says what you chose, and does not change
+your text. Session-wide ultracode stays off, so Claude Code's own permission question and
+limits still apply. Nothing happens where the Workflow tool is not available.

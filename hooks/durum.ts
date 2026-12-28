@@ -18,8 +18,8 @@ export const BAGLAM_SINIRI = 10
 
 /** Kalıcı ayarlar ($.store, oturumlar arası). Varsayılan: açık, oto mod, Haiku, İngilizce arayüz, 3 tur bağlam. */
 export async function ayarOku($: EngineInterface): Promise<Ayar> {
-  const [acik, mod, yontem, dil, modelOto, panel, baglam, secici] = await Promise.all(
-    ['acik', 'mod', 'yontem', 'dil', 'modelOto', 'panel', 'baglam', 'secici'].map(k => $.store.get(k)),
+  const [acik, mod, yontem, dil, modelOto, panel, baglam, secici, ultracode] = await Promise.all(
+    ['acik', 'mod', 'yontem', 'dil', 'modelOto', 'panel', 'baglam', 'secici', 'ultracode'].map(k => $.store.get(k)),
   )
   return {
     acik: acik !== false,
@@ -29,6 +29,7 @@ export async function ayarOku($: EngineInterface): Promise<Ayar> {
     modelOto: modelOto === true,
     panel: panel === true,
     secici: secici !== false,
+    ultracode: ultracode === 'oto' ? 'oto' : ultracode === 'kapali' ? 'kapali' : 'sor',
     baglam:
       typeof baglam === 'number' && Number.isInteger(baglam) && baglam >= 0 && baglam <= BAGLAM_SINIRI
         ? baglam

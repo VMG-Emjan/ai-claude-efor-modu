@@ -4,7 +4,7 @@ import type { AjanSatiri, Dil, Istatistik, Kilit, Seviye } from '../types'
 import { kisa, metinGrafik, svgGrafik } from './istatistik'
 import { METIN } from './metin'
 import { SEVIYELER } from './siniflandir'
-import type { Ayar, Mod } from './metin'
+import type { Ayar, Mod, UltracodeModu } from './metin'
 
 export const PANE = 'efor'
 
@@ -15,6 +15,7 @@ export type PanelVerisi = {
     acKapa: () => Promise<unknown>
     mod: (mod: Mod) => Promise<unknown>
     secici: () => Promise<unknown>
+    ultracode: (u: UltracodeModu) => Promise<unknown>
     dil: () => Promise<unknown>
   }
   ana: { efor?: Seviye; model?: string }
@@ -109,6 +110,13 @@ export function paneliCiz($: EngineInterface, e: RenderInput, v: PanelVerisi) {
           v.ayar.acik ? t.modAciklama[v.ayar.mod] : undefined,
           (['oto', 'sor', 'oneri'] as const).map(mod =>
             dugme(`ayar-${mod}`, t.modAdi[mod], v.ayar.acik && v.ayar.mod === mod, () => v.eylem.mod(mod)),
+          ),
+        ),
+        ayarSatiri(
+          t.ayarUltracode,
+          v.ayar.acik ? t.ultraAciklama[v.ayar.ultracode] : undefined,
+          (['oto', 'sor', 'kapali'] as const).map(u =>
+            dugme(`ayar-ultra-${u}`, t.ultraAdi[u], v.ayar.acik && v.ayar.ultracode === u, () => v.eylem.ultracode(u)),
           ),
         ),
         ayarSatiri(t.ayarSecici, t.seciciAciklama, acKapaDugmesi('ayar-secici', v.ayar.secici, v.eylem.secici)),
