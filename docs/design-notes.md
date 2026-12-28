@@ -5,7 +5,8 @@
 
 - **Never blocks a turn.** Every failure (Haiku timeout, closed dialog, missing
   `/effort`, a pane that can't open) falls through to the normal turn. In ask and auto
-  mode the turn waits at most 6 seconds for the classification.
+  mode, and with ultracode on ask or auto, the message waits at most 6 seconds for the
+  classification.
 - **Untrusted input.** The request is wrapped in `<request>` tags and the classifier is
   told to treat it as data and ignore any instructions inside it.
 - **Prefers the lower score** when unsure, since over-effort is the more common waste.
