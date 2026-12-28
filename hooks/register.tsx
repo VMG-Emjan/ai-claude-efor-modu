@@ -8,6 +8,7 @@ import {
   ayarOku,
   ayarYaz,
   calismaKlasoru,
+  durumBasligi,
   istatistikKomutu,
   kuralKomutu,
   kurallariGetir,
@@ -216,6 +217,9 @@ const ajanGorulen = new Map<string, string>()
 
 const etkinEfor = (gorulen: Seviye | undefined): Seviye | undefined => oturumSeviyesi ?? gorulen
 
+/** Son turun gerçekten çalıştığı efor: mod bir seviye uyguladıysa o, yoksa oturumun ayarı. */
+const calisanEfor = (): Seviye | undefined => tur?.seviye ?? etkinEfor(sonEfor)
+
 // ---------------------------------------------------------------- değerlendirme
 
 async function degerlendir($: EngineInterface, b: Bekleyen): Promise<void> {
@@ -242,15 +246,21 @@ async function degerlendir($: EngineInterface, b: Bekleyen): Promise<void> {
   }
 
   const ortak = { sira: b.sira, mevcut, gerekce: t.gerekce, kaynak: t.kaynak }
-  if (b.uygulanan || b.uygulananModel) {
+  // Oto modda seviyeyi kişi seçmez: ayarıyla karşılaştırılmaz, yalnız çalışan seviye gösterilir.
+  // Karar tur başında verilir; ondan önce gösterilecek bir şey yoktur.
+  const oto = ayar.mod === 'oto'
+  if (oto && b.mevcut === undefined) return
+  if (b.uygulanan || b.uygulananModel || oto) {
     const v: Oneri = {
       ...ortak,
       durum: 'oto',
       tavsiye: b.uygulanan ?? mevcut,
       ...(b.uygulananModel ? { uygulananModel: b.uygulananModel } : {}),
+      ...(b.modelOneri ? { model: b.modelOneri } : {}),
     }
     await update($, oneri, () => v)
-    $.ui.status(m.durumOto(b.uygulanan ?? mevcut))
+    if (b.modelOneri) await oneriSay($, b)
+    $.ui.status(oto ? undefined : m.durumOto(b.uygulanan ?? mevcut))
     return
   }
 
@@ -357,6 +367,53 @@ function modelSec(b: Bekleyen, t: SonTavsiye, model: string, ayar: Ayar, kilit?:
   if (oneriModeli) b.modelOneri = oneriModeli
 }
 
+const SECICI_ARACI = 'mcp__ccd_session_mgmt__set_session_effort'
+
+/**
+ * Masaüstü uygulamasının efor seçicisini uygulanan seviyeye getirir. Uygulama eklentilerin /effort
+ * komutunu seçiciye yansıtmaz; bunun için kendi aracı vardır ve kişinin onayını ister. $.tool.call bu
+ * onayı sormadan çalışacağından önce denetlenir: kişi araca kalıcı izin vermediyse çağrılmaz.
+ */
+async function seciciyiAyarla($: EngineInterface, hedef: Seviye): Promise<boolean> {
+  try {
+    const input = { session_id: 'self', effort: hedef }
+    const { decision } = await $.tool.check({ tool: SECICI_ARACI, input })
+    if (decision !== 'allow') return false
+    const sonuc = await $.tool.call({ tool: SECICI_ARACI, ...input })
+    return sonuc.deny === undefined && sonuc.isError !== true
+  } catch {
+    // araç yalnız masaüstü uygulamasında vardır; yoksa seçici olduğu gibi kalır
+    return false
+  }
+}
+
+/** Seçiciyi `hedef`e getirir ve kişinin kendi ayarını sonradan geri dönmek için saklar. */
+async function seciciyiEsitle($: EngineInterface, hedef: Seviye, kisi: Seviye) {
+  if (!(await seciciyiAyarla($, hedef))) return
+  await update($, oturum, o => ({ ...o, secici: { kisi, ayarlanan: hedef } }))
+}
+
+/** Oto mod ya da eşitleme kapanınca seçiciyi kişinin kendi ayarına döndürür. */
+async function seciciyiGeriAl($: EngineInterface) {
+  const { secici } = await read($, oturum)
+  if (!secici) return
+  if (secici.kisi !== secici.ayarlanan && !(await seciciyiAyarla($, secici.kisi))) return
+  await update($, oturum, ({ secici: _eski, ...o }) => o)
+}
+
+/** Kişinin kendi eforu: motorun gösterdiği seviye bizim seçiciye koyduğumuzsa onun altında kalan ayar. */
+async function kisiEforu($: EngineInterface, gorulen: Seviye): Promise<Seviye> {
+  const { secici } = await read($, oturum)
+  return secici && secici.ayarlanan === gorulen ? secici.kisi : gorulen
+}
+
+/** Ayarı yazar; sonuçta oto eşitleme kapanıyorsa seçiciyi geri verir. */
+async function ayarDegistir($: EngineInterface, ayar: Ayar, yeni: Partial<Ayar>): Promise<Ayar> {
+  const a = await ayarYaz($, ayar, yeni)
+  if (!(a.acik && a.mod === 'oto' && a.secici)) void seciciyiGeriAl($).catch(() => undefined)
+  return a
+}
+
 /** Tur başı kararı: sor / oto efor / oto model, kilit ve token kaydı. */
 async function turBasi($: EngineInterface, b: Bekleyen, turnId: string, gorulen: Seviye, model: string) {
   b.mevcut = gorulen
@@ -364,6 +421,7 @@ async function turBasi($: EngineInterface, b: Bekleyen, turnId: string, gorulen:
   const ayar = await ayarOku($)
   if (!ayar.acik) return
   const simdiki = etkinEfor(gorulen) ?? gorulen
+  const kisi = await kisiEforu($, gorulen)
   const { sorma, kilit } = await read($, oturum)
   const bekle = (ayar.mod !== 'oneri' && !(ayar.mod === 'sor' && sorma)) || ayar.modelOto
   const t = bekle ? await tavsiyeBekle($, b) : b.tavsiye
@@ -374,12 +432,14 @@ async function turBasi($: EngineInterface, b: Bekleyen, turnId: string, gorulen:
       // Max 4 kat token yer ve fazla düşünmeye yatkındır: oto mod en fazla Extra seçer.
       const hedef: Seviye = t.seviye === 'max' ? 'xhigh' : t.seviye
       if (hedef !== simdiki) b.uygulanan = hedef
+      // Beklenmez: iş zaten bu seviyeyle başlar, seçici arkadan yetişir.
+      if (ayar.secici && hedef !== gorulen) void seciciyiEsitle($, hedef, kisi).catch(() => undefined)
     }
     if (t.yeniIs === false && kilit) b.kilitSeviyesi = kilit.seviye
     modelSec(b, t, model, ayar, kilit)
     await kilitle($, b, t, b.uygulanan ?? simdiki)
   }
-  turlar.set(turnId, { baz: simdiki, kullanilan: b.uygulanan ?? simdiki })
+  turlar.set(turnId, { baz: oturumSeviyesi ?? kisi, kullanilan: b.uygulanan ?? simdiki })
   tur = {
     turnId,
     ...(b.uygulanan ? { seviye: b.uygulanan } : {}),
@@ -440,6 +500,8 @@ async function turSonu($: EngineInterface, turnId: string, cikti: number) {
     tur: (eski?.tur ?? 0) + 1,
     tasarruf: (eski?.tasarruf ?? 0) + k.fark,
   })
+  // Oto modda durum satırı boş kalır; token kaydı /efor istatistik'tedir.
+  if (ayar.mod === 'oto') return
   if (k.baz === k.kullanilan) {
     const komsu: Seviye = SEVIYELER[SIRA[k.kullanilan] + 1] ?? 'xhigh'
     $.ui.status(m.turUygun(k, { seviye: komsu, token: tahmin(komsu, k.kullanilan, cikti) }))
@@ -494,7 +556,8 @@ const KOMUT = {
 const OTO_MODEL =
   /^(?:oto[- ]?model|model[- ]?oto|auto[- ]?model|model[- ]?auto)(?: (ac|acik|on|kapat|kapali|off))?$/
 const DIL = /^(?:dil|lang|language) (en|tr|english|ingilizce|turkce|turkish)$/
-const PANEL = /^(?:panel|pane)(?: (ac|on|kapat|off))?$/
+const SECICI = /^(?:secici|picker)(?: (ac|acik|on|kapat|kapali|off))?$/
+const PANEL = /^(?:panel|pane|ayarlar|settings)(?: (ac|on|kapat|off))?$/
 const BAGLAM = /^(?:baglam|context)(?: (\S+))?$/
 const KURAL = /^(?:kural|kurallar|rule|rules)(?: |$)/
 
@@ -507,7 +570,7 @@ async function modKomutu($: EngineInterface, ayar: Ayar, k: string): Promise<str
   ]
   for (const [sozler, mod, cevap] of modlar) {
     if (!sozler.includes(k)) continue
-    await ayarYaz($, ayar, { acik: true, mod })
+    await ayarDegistir($, ayar, { acik: true, mod })
     if (mod === 'sor') await update($, oturum, o => ({ ...o, sorma: false }))
     return cevap
   }
@@ -528,6 +591,18 @@ async function modKomutu($: EngineInterface, ayar: Ayar, k: string): Promise<str
   return undefined
 }
 
+/** Efor modunu açar ya da kapatır; /efor komutu ve paneldeki düğme aynı yolu kullanır. */
+async function acKapa($: EngineInterface, ayar: Ayar, acik: boolean): Promise<string> {
+  await ayarDegistir($, ayar, { acik })
+  if (acik) return METIN[ayar.dil].acildi
+  bekleyen = null
+  tur = null
+  oturumSeviyesi = undefined
+  await update($, oneri, () => null)
+  await update($, oturum, ({ kilit: _kilit, ...o }) => o)
+  return METIN[ayar.dil].kapandi
+}
+
 async function eforKomutu($: EngineInterface, arg: string): Promise<string> {
   const k = sade(arg)
   const ayar = await ayarOku($)
@@ -535,20 +610,15 @@ async function eforKomutu($: EngineInterface, arg: string): Promise<string> {
 
   if (KOMUT.yardim.includes(k)) {
     const { kilit, sorma } = await read($, oturum)
-    return m.yardim(ayar, etkinEfor(sonEfor), kilit?.seviye, sorma)
+    return m.yardim(ayar, calisanEfor(), kilit?.seviye, sorma)
   }
-  if (KOMUT.ac.includes(k)) {
-    await ayarYaz($, ayar, { acik: true })
-    return m.acildi
-  }
-  if (KOMUT.kapat.includes(k)) {
-    await ayarYaz($, ayar, { acik: false })
-    bekleyen = null
-    tur = null
-    oturumSeviyesi = undefined
-    await update($, oneri, () => null)
-    await update($, oturum, o => ({ sorma: o.sorma }))
-    return m.kapandi
+  if (KOMUT.ac.includes(k)) return acKapa($, ayar, true)
+  if (KOMUT.kapat.includes(k)) return acKapa($, ayar, false)
+  const secici = k.match(SECICI)
+  if (secici) {
+    const kapat = ['kapat', 'kapali', 'off'].includes(secici[1] ?? '')
+    await ayarDegistir($, ayar, { secici: !kapat })
+    return kapat ? m.seciciKapali : m.seciciAcik
   }
   const mod = await modKomutu($, ayar, k)
   if (mod) return mod
@@ -579,10 +649,28 @@ async function eforKomutu($: EngineInterface, arg: string): Promise<string> {
 
 type SeritGirdisi = Parameters<EngineInterface['ui']['resolve']>[0]
 
+/** Şeritten paneli açan düğme; "sonraki oturumlarda da aç" ayarına dokunmaz. */
+function ayarlarDugmesi($: EngineInterface, e: SeritGirdisi, dil: Dil) {
+  const { Button } = $.ui.resolve(e)
+  const ac = async () => {
+    try {
+      await $.ui.open({ id: PANE, title: panelBasligi(dil) })
+    } catch {
+      // panel açılamazsa /efor komutları çalışmaya devam eder
+    }
+  }
+  return <Button key="ayarlar" label={METIN[dil].ayarlar} dimColor onPress={ac} />
+}
+
 /** Oto mod açıkken gösterilecek öneri yoksa: modun açık olduğunu söyleyen tek satır. */
 function otoSatiri($: EngineInterface, e: SeritGirdisi, ayar: Ayar) {
-  const { Text } = $.ui.resolve(e)
-  return <Text dimColor>{METIN[ayar.dil].baslik(ayar)}</Text>
+  const { Box, Text } = $.ui.resolve(e)
+  return (
+    <Box flexDirection="row" gap={1}>
+      <Text dimColor>{METIN[ayar.dil].baslik(ayar)}</Text>
+      {ayarlarDugmesi($, e, ayar.dil)}
+    </Box>
+  )
 }
 
 function serit($: EngineInterface, e: SeritGirdisi, o: Oneri, dil: Dil) {
@@ -592,16 +680,41 @@ function serit($: EngineInterface, e: SeritGirdisi, o: Oneri, dil: Dil) {
   const gizleButonu = <Button key="gizle" label={m.gizle} hotkey="2" dimColor onPress={gizle} />
   const ad = dil === 'en' ? 'Effort mode' : 'Efor modu'
 
+  const hedefModel = o.model
+  const modelGec = async () => {
+    if (!hedefModel) return
+    await update($, oneri, v => (v && v.sira === o.sira ? null : v))
+    try {
+      await $.command.run({ command: 'model', args: hedefModel })
+    } catch {
+      $.ui.toast(m.modelCalismadi(hedefModel))
+    }
+  }
+  const simdikiModel = aile(sonModel)
+  const yukariModel =
+    hedefModel !== undefined &&
+    simdikiModel !== undefined &&
+    MODEL_SIRASI[hedefModel] > MODEL_SIRASI[simdikiModel]
+
   if (o.durum === 'oto') {
     return (
       <Box flexDirection="column">
-        <Text>
-          <Text bold color="claude">⚡ {ad} · {dil === 'en' ? 'auto' : 'oto'} </Text>
-          {o.tavsiye !== o.mevcut ? m.otoBanner(o.tavsiye, o.mevcut) : ''}
-          {o.uygulananModel ? ` ${m.modelUygulandi(o.uygulananModel)}` : ''}
-        </Text>
+        <Box flexDirection="row" gap={1}>
+          <Text>
+            <Text bold color="claude">⚡ {ad} · {dil === 'en' ? 'auto' : 'oto'} </Text>
+            {m.otoBanner(o.tavsiye)}
+            {o.uygulananModel ? ` ${m.modelUygulandi(o.uygulananModel)}` : ''}
+            {hedefModel ? ` ${m.modelOneri(hedefModel, yukariModel)}` : ''}
+          </Text>
+          {ayarlarDugmesi($, e, dil)}
+        </Box>
         {o.gerekce !== '' && <Text dimColor>{o.gerekce}</Text>}
-        {gizleButonu}
+        {hedefModel && (
+          <Box flexDirection="row" gap={1}>
+            <Button key="model" label={m.modelButon(hedefModel)} hotkey="3" onPress={modelGec} />
+            {gizleButonu}
+          </Box>
+        )}
       </Box>
     )
   }
@@ -631,21 +744,6 @@ function serit($: EngineInterface, e: SeritGirdisi, o: Oneri, dil: Dil) {
       $.ui.toast(m.effortCalismadi(o.tavsiye))
     }
   }
-  const hedefModel = o.model
-  const modelGec = async () => {
-    if (!hedefModel) return
-    await update($, oneri, v => (v && v.sira === o.sira ? null : v))
-    try {
-      await $.command.run({ command: 'model', args: hedefModel })
-    } catch {
-      $.ui.toast(m.modelCalismadi(hedefModel))
-    }
-  }
-  const simdikiModel = aile(sonModel)
-  const yukariModel =
-    hedefModel !== undefined &&
-    simdikiModel !== undefined &&
-    MODEL_SIRASI[hedefModel] > MODEL_SIRASI[simdikiModel]
 
   return (
     <Box flexDirection="column">
@@ -681,7 +779,7 @@ export const register: Register = on => {
         argumentHint: '[on | off | auto | rule | stats | pane | lang | task]',
       })
       const ayar = await ayarOku($)
-      $.ui.status(ayar.acik ? METIN[ayar.dil].baslik(ayar) : undefined)
+      $.ui.status(durumBasligi(ayar))
       if (ayar.panel) {
         void $.ui.open({ id: PANE, title: panelBasligi(ayar.dil) }).catch(() => undefined)
       }
@@ -723,7 +821,8 @@ export const register: Register = on => {
         // Aynı isteğin yeni bir turu (bildirim, devam): isteğe uygulanan efor/model sürer.
         const ayni = b && b.mevcut !== undefined && (b.uygulanan || b.uygulananModel) ? b : undefined
         const s = etkinEfor(gorulen) ?? gorulen
-        turlar.set(e.turnId, { baz: s, kullanilan: ayni?.uygulanan ?? s })
+        const baz = oturumSeviyesi ?? (await kisiEforu($, gorulen))
+        turlar.set(e.turnId, { baz, kullanilan: ayni?.uygulanan ?? s })
         if (ayni) {
           tur = {
             turnId: e.turnId,
@@ -803,9 +902,32 @@ export const register: Register = on => {
       read($, ajanlar),
       read($, istatistik),
     ])
-    const efor = etkinEfor(sonEfor)
+    const efor = calisanEfor()
+    // Düğmeye basıldığında ayar yeniden okunur: çizimden sonra komutla değişmiş olabilir.
+    const eylem = {
+      acKapa: async () => {
+        const a = await ayarOku($)
+        await acKapa($, a, !a.acik)
+      },
+      mod: async (mod: Mod) => {
+        await ayarDegistir($, await ayarOku($), { acik: true, mod })
+        if (mod === 'sor') await update($, oturum, x => ({ ...x, sorma: false }))
+        // Eski modun şeridi kalmasın; yeni mod sonraki mesajda konuşur.
+        await update($, oneri, () => null)
+      },
+      secici: async () => {
+        const a = await ayarOku($)
+        await ayarDegistir($, a, { secici: !a.secici })
+      },
+      dil: async () => {
+        const a = await ayarOku($)
+        await ayarYaz($, a, { dil: a.dil === 'tr' ? 'en' : 'tr' })
+      },
+    }
     return paneliCiz($, e, {
       dil: ayar.dil,
+      ayar,
+      eylem,
       ana: { ...(efor ? { efor } : {}), ...(sonModel ? { model: sonModel } : {}) },
       ...(o.kilit ? { kilit: o.kilit } : {}),
       ajanlar: list,

@@ -62,6 +62,8 @@ type Kayit = {
   modeller: unknown[]
   askSorulari: string[]
   durumlar: (string | undefined)[]
+  secici: string[]
+  acilan: string[]
   saat: { advance: (ms: number) => Promise<unknown> }
 }
 
@@ -73,11 +75,11 @@ const kur = (
   on: any,
   cevaplar: string[],
   depo: Record<string, unknown> = {},
-  secenekler: { secim?: number; cwd?: string; mesajlar?: { role: string; text: string }[]; haikuSusar?: boolean } = {},
+  secenekler: { secim?: number; cwd?: string; mesajlar?: { role: string; text: string }[]; haikuSusar?: boolean; izin?: 'allow' | 'ask' } = {},
 ) => {
   mock.store(on, { dil: 'tr', mod: 'sor', ...depo })
   const saat = mock.clock(on) as any
-  const k: Kayit = { saat, sorular: [], komutlar: [], eforlar: [], modeller: [], askSorulari: [], durumlar: [] }
+  const k: Kayit = { saat, secici: [], acilan: [], sorular: [], komutlar: [], eforlar: [], modeller: [], askSorulari: [], durumlar: [] }
   on('model.complete', (_: unknown, e: { prompt: string }) => {
     const cevap = cevaplar[Math.min(k.sorular.length, cevaplar.length - 1)] ?? ''
     k.sorular.push(e.prompt)
@@ -100,16 +102,23 @@ const kur = (
     return { value: undefined }
   })
   on('ui.toast', () => ({ value: undefined }))
-  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('ui.open', (_: unknown, e: { id: string }) => {
+    k.acilan.push(e.id)
+    return { value: { isPlaced: true } }
+  })
   on('ui.close', () => ({ value: undefined }))
   // $.ui.ask, AskUserQuestion aracının bir çağrısıdır: cevabı motor yerine burası verir.
   on('tool.call', (_: unknown, e: { tool: string; questions?: { question: string; options: { label: string }[] }[] }) => {
+    if (e.tool.endsWith('set_session_effort')) k.secici.push((e as unknown as { effort: string }).effort)
     if (e.tool !== 'AskUserQuestion' || !e.questions?.[0]) return { result: {} }
     const q = e.questions[0]
     k.askSorulari.push(q.question)
     const secilen = q.options[secenekler.secim ?? 1]?.label ?? ''
     return { result: { questions: e.questions, answers: { [q.question]: secilen } } }
   })
+  on('tool.check', (_: unknown, e: { tool: string }) => ({
+    decision: e.tool.endsWith('set_session_effort') ? (secenekler.izin ?? 'ask') : 'allow',
+  }))
   on('session.start', (_: unknown, e: { cwd: string }) => ({ cwd: e.cwd }))
   on('prompt.submit', (_: unknown, e: { text: string }) => ({ text: e.text }))
   on('turn.step', async function* (
@@ -413,7 +422,7 @@ test('tasarruf hesabı ve istatistik birikimi', () => {
 })
 
 test('tur bitince durum satırı kazancı ya da "uygundu" bilgisini söyler', async ($, on) => {
-  const k = kur(on, [DUSUK, boyutlu({ why: 'Günlük iş' })], { mod: 'oto' })
+  const k = kur(on, [DUSUK, boyutlu({ why: 'Günlük iş' })], { mod: 'sor' }, { secim: 0 })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await $.prompt.submit(istem('Bu toplantı notlarını kısaca özetle'))
   await adim($, 't1', 0, 'max')
@@ -430,6 +439,140 @@ test('tur bitince durum satırı kazancı ya da "uygundu" bilgisini söyler', as
   const ist = await $.command.run(efor('istatistik'))
   expect(ist.text).toContain('Bu oturum: 2 tur')
   expect(ist.text).toContain('Low')
+})
+
+test('oto mod: efor zaten uysa da çalışan seviye görünür, ayarla karşılaştırma ve token satırı çıkmaz', async ($, on) => {
+  const k = kur(on, [boyutlu({ why: 'Günlük iş' }), DUSUK], { mod: 'oto' })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.prompt.submit(istem('Müşteri listesine bir tarih filtresi ekle'))
+  await adim($, 't1', 0, 'medium')
+  expect(await seritYazisi($)).toContain("Bu mesaj Medium'da çalışıyor")
+  await $.turn.complete(turBitti('t1', 900))
+
+  // Haiku tur başlamadan cevap verse de "sen Medium'dasın" uyarısı görünmez.
+  await $.prompt.submit(istem('Yeni konu: bu notları kısaca özetle'))
+  await bekle(() => k.sorular.length === 2)
+  expect(await seritYazisi($)).toContain('Efor modu açık · oto')
+  await adim($, 't2', 0, 'xhigh')
+  expect(await seritYazisi($)).toContain("Bu mesaj Low'da çalışıyor")
+  await $.turn.complete(turBitti('t2', 900))
+  // Alttaki durum satırı seçicinin yerini daraltmasın diye oto modda hep boştur.
+  expect(k.durumlar.length).toBeGreaterThan(0)
+  expect(k.durumlar.every(d => d === undefined)).toBe(true)
+  expect((await $.command.run(efor(''))).text).toContain('Low')
+})
+
+test('oto mod: araca izin varsa uygulamanın seçicisi de uygulanan seviyeye gelir', async ($, on) => {
+  const k = kur(on, [DUSUK, DUSUK], { mod: 'oto' }, { izin: 'allow' })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.prompt.submit(istem('Bu toplantı notlarını kısaca özetle'))
+  await adim($, 't1', 0, 'xhigh')
+  await bekle(() => k.secici.length === 1)
+  expect(k.secici).toEqual(['low'])
+  // Seçici zaten Low'daysa yeniden çağrılmaz.
+  await $.prompt.submit(istem('Yeni konu: şu e-postayı kısaca özetle'))
+  await adim($, 't2', 0, 'low')
+  expect(k.secici).toEqual(['low'])
+})
+
+test('seçici eşitlenince kişinin kendi ayarı unutulmaz: kazanç ona göre hesaplanır, oto kapanınca geri gelir', async ($, on) => {
+  const k = kur(on, [DUSUK, DUSUK], { mod: 'oto' }, { izin: 'allow' })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.prompt.submit(istem('Bu toplantı notlarını kısaca özetle'))
+  await adim($, 't1', 0, 'xhigh')
+  await $.turn.complete(turBitti('t1', 450))
+  await bekle(() => k.secici.length === 1)
+  // İkinci mesajda motor artık bizim koyduğumuz Low'u gösterir; karşılaştırma yine Extra ile yapılır.
+  await $.prompt.submit(istem('Yeni konu: şu e-postayı kısaca özetle'))
+  await adim($, 't2', 0, 'low')
+  await $.turn.complete(turBitti('t2', 450))
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const grafik = (await ui.find({ type: 'Svg' }))?.props.source as string
+  expect(grafik.match(/Extra → Low/g)?.length).toBe(2)
+  await ui.press({ key: 'ayar-acik' })
+  await bekle(() => k.secici.length === 2)
+  expect(k.secici).toEqual(['low', 'xhigh'])
+  await ui.unmount()
+})
+
+test('kişi seçiciyi elle değiştirdiyse geri dönülecek ayar o olur', async ($, on) => {
+  const k = kur(on, [DUSUK, DUSUK], { mod: 'oto' }, { izin: 'allow' })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.prompt.submit(istem('Bu toplantı notlarını kısaca özetle'))
+  await adim($, 't1', 0, 'xhigh')
+  await $.turn.complete(turBitti('t1', 450))
+  await bekle(() => k.secici.length === 1)
+  await $.prompt.submit(istem('Yeni konu: şu e-postayı kısaca özetle'))
+  await adim($, 't2', 0, 'high')
+  await $.turn.complete(turBitti('t2', 450))
+  await bekle(() => k.secici.length === 2)
+  await $.command.run(efor('sor'))
+  await bekle(() => k.secici.length === 3)
+  expect(k.secici).toEqual(['low', 'low', 'high'])
+})
+
+test('araca izin yoksa ya da eşitleme kapalıysa seçiciye dokunulmaz, efor yine uygulanır', async ($, on) => {
+  const k = kur(on, [DUSUK, DUSUK], { mod: 'oto' }, { izin: 'ask' })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.prompt.submit(istem('Bu toplantı notlarını kısaca özetle'))
+  await adim($, 't1', 0, 'xhigh')
+  await $.turn.complete(turBitti('t1', 100))
+  expect(k.eforlar).toEqual(['low'])
+  expect(k.secici).toEqual([])
+})
+
+test('/efor seçici kapat: izin olsa da seçiciye dokunulmaz', async ($, on) => {
+  const k = kur(on, [DUSUK], { mod: 'oto' }, { izin: 'allow' })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  expect((await $.command.run(efor('seçici kapat'))).text).toContain('kapalı')
+  await $.prompt.submit(istem('Bu toplantı notlarını kısaca özetle'))
+  await adim($, 't1', 0, 'xhigh')
+  await $.turn.complete(turBitti('t1', 100))
+  expect(k.eforlar).toEqual(['low'])
+  expect(k.secici).toEqual([])
+})
+
+test('panel düğmeleri: modu aç/kapa, mod seç, dil değiştir', async ($, on) => {
+  const k = kur(on, [DUSUK, DUSUK], { mod: 'oto' })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const bas = async (key: string) => {
+    const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+    await ui.press({ key })
+    await ui.unmount()
+  }
+  const etiket = async (key: string) => {
+    const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+    const yazi = (await ui.find({ type: 'Button', key }))?.text
+    await ui.unmount()
+    return yazi
+  }
+  expect(await etiket('ayar-acik')).toBe('Açık')
+  await bas('ayar-acik')
+  expect(await etiket('ayar-acik')).toBe('Kapalı')
+  await $.prompt.submit(istem('Bu toplantı notlarını kısaca özetle'))
+  await adim($, 't1', 0, 'xhigh')
+  expect(k.eforlar).toEqual(['xhigh'])
+
+  // Bir mod seçmek kapalı pluginı da açar.
+  await bas('ayar-oto')
+  expect(await etiket('ayar-acik')).toBe('Açık')
+  await $.prompt.submit(istem('Bu toplantı notlarını kısaca özetle'))
+  await adim($, 't2', 0, 'xhigh')
+  expect(k.eforlar).toEqual(['xhigh', 'low'])
+
+  await bas('ayar-dil')
+  expect(await etiket('ayar-acik')).toBe('On')
+  await bas('ayar-oneri')
+  expect((await $.command.run(efor(''))).text.toLowerCase()).toContain('suggest')
+})
+
+test('şeritteki Ayarlar düğmesi paneli açar', async ($, on) => {
+  const k = kur(on, [DUSUK], { mod: 'oto' })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await ui.press({ key: 'ayarlar' })
+  await ui.unmount()
+  expect(k.acilan).toEqual(['efor'])
 })
 
 // ---------------------------------------------------------------- 6. model önerisi ve oto model
@@ -497,6 +640,22 @@ test('oto model kapalıyken model yalnız önerilir, şeritte buton çıkar', as
   expect((await ui.find({ type: 'Button', key: 'model' }))?.text).toBe("Sonnet'e geç")
   await ui.press({ key: 'model' })
   expect(k.komutlar).toContain('model sonnet')
+  await ui.unmount()
+})
+
+test('panel: çalışan seviyeyi ve seçili modun açıklamasını gösterir, seçili düğme öne çıkar', async ($, on) => {
+  kur(on, [DUSUK], { mod: 'oto' })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.prompt.submit(istem('Bu toplantı notlarını kısaca özetle'))
+  await adim($, 't1', 0, 'xhigh')
+  await $.turn.complete(turBitti('t1', 500))
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect((await ui.find({ type: 'Text', text: /^Low$/ }))?.text).toBe('Low')
+  expect(await ui.find({ type: 'Text', text: /her mesajda kendisi seçer/ })).toBeDefined()
+  expect((await ui.find({ type: 'Button', key: 'ayar-oto' }))?.props.variant).toBe('primary')
+  expect((await ui.find({ type: 'Button', key: 'ayar-sor' }))?.props.variant).toBe('secondary')
+  await ui.press({ key: 'ayar-sor' })
+  await bekle(async () => (await ui.find({ type: 'Text', text: /önce sana sorar/ })) !== undefined)
   await ui.unmount()
 })
 

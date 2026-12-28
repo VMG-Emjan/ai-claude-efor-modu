@@ -18,8 +18,8 @@ export const BAGLAM_SINIRI = 10
 
 /** Kalıcı ayarlar ($.store, oturumlar arası). Varsayılan: açık, oto mod, Haiku, İngilizce arayüz, 3 tur bağlam. */
 export async function ayarOku($: EngineInterface): Promise<Ayar> {
-  const [acik, mod, yontem, dil, modelOto, panel, baglam] = await Promise.all(
-    ['acik', 'mod', 'yontem', 'dil', 'modelOto', 'panel', 'baglam'].map(k => $.store.get(k)),
+  const [acik, mod, yontem, dil, modelOto, panel, baglam, secici] = await Promise.all(
+    ['acik', 'mod', 'yontem', 'dil', 'modelOto', 'panel', 'baglam', 'secici'].map(k => $.store.get(k)),
   )
   return {
     acik: acik !== false,
@@ -28,6 +28,7 @@ export async function ayarOku($: EngineInterface): Promise<Ayar> {
     dil: dil === 'tr' ? 'tr' : 'en',
     modelOto: modelOto === true,
     panel: panel === true,
+    secici: secici !== false,
     baglam:
       typeof baglam === 'number' && Number.isInteger(baglam) && baglam >= 0 && baglam <= BAGLAM_SINIRI
         ? baglam
@@ -35,10 +36,19 @@ export async function ayarOku($: EngineInterface): Promise<Ayar> {
   }
 }
 
+/**
+ * Alttaki durum satırının başlangıç yazısı. Oto modda boştur: istem kutusunun üstündeki satır aynı
+ * bilgiyi verir, alttaki dar yer model ve efor seçicisine kalır.
+ */
+export const durumBasligi = (a: Ayar): string | undefined =>
+  a.acik && a.mod !== 'oto' ? METIN[a.dil].baslik(a) : undefined
+
 export async function ayarYaz($: EngineInterface, ayar: Ayar, yeni: Partial<Ayar>): Promise<Ayar> {
   const a = { ...ayar, ...yeni }
   await Promise.all(Object.entries(yeni).map(([k, v]) => $.store.set(k, v)))
-  $.ui.status(a.acik ? METIN[a.dil].baslik(a) : undefined)
+  $.ui.status(durumBasligi(a))
+  // Ayarlar $.store'dadır; şerit ve panel yeni değeri ancak yeniden çizilince gösterir.
+  $.ui.invalidate('ui.render')
   return a
 }
 

@@ -34,6 +34,8 @@ export type Oturum = {
   /** "Bu oturumda bir daha sorma" seçildi mi. */
   sorma: boolean
   kilit?: Kilit
+  /** Seçici eşitlendiyse: kişinin kendi ayarı ve seçiciye bizim koyduğumuz seviye. */
+  secici?: { kisi: Seviye; ayarlanan: Seviye }
 }
 
 /** Paneldeki bir ajan satırı. */

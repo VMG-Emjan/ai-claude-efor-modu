@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.5.0
+
+- **Settings in the pane.** `/efor pane` (or the Settings button above the prompt) now has
+  buttons for effort mode on/off, the mode (Auto, Ask, Suggest), picker sync and language.
+- **New pane layout.** Cards for the effort level, settings, tokens and agents, with buttons
+  on the right and a short line that says what the chosen mode does.
+- **Picker sync.** In auto mode the desktop app's own effort picker can follow the level the
+  plugin picks. It only happens if you allowed the app's tool
+  `mcp__ccd_session_mgmt__set_session_effort` in your permission rules; the plugin checks
+  first and never calls it otherwise. `/efor picker off` turns it off. Your own level is remembered
+  and comes back when you leave auto mode.
+- In auto mode the status line at the bottom stays empty, so it no longer squeezes the model
+  and effort pickers; the line above the prompt says the same.
+- **Auto mode shows only the level in use** ("This message runs on Medium"), also when it
+  equals your own setting. It no longer compares it with your setting, and the token line
+  after each turn is gone in auto mode (`/efor stats` still has the numbers).
+- `/efor` and the pane show the effort the last turn really ran on.
+
 ## 0.4.0
 
 - **Auto mode is now the default.** A new install applies the recommended effort to each

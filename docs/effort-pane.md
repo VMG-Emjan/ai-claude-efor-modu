@@ -5,7 +5,9 @@
 
 `/efor pane` opens a side pane (it reopens in later sessions; `/efor pane off` closes it):
 
-- **Main chat** — current effort, model and the task lock
+- **Settings** — buttons for effort mode on/off, the mode, picker sync and language. The
+  Settings button above the prompt opens the pane too
+- **Effort level** — the level in use with a five-step bar, the model and the task lock
 - **Agents** — every subagent of the session with its type, effort, model, output
   tokens and status (running, done, failed, stopped), plus the effort its task
   suggests when it differs

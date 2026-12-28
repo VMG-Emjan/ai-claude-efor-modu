@@ -162,7 +162,9 @@ test('oto mod: turu önerilen eforla çalıştırır, Max yerine en fazla Extra 
 
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
   await bekle(async () => (await ui.find({ type: 'Text', text: /çalışıyor/ })) !== undefined)
-  expect((await ui.find({ type: 'Text', text: /çalışıyor/ }))?.text).toContain("Bu tur Low'da çalışıyor")
+  expect((await ui.find({ type: 'Text', text: /çalışıyor/ }))?.text).toContain("Bu mesaj Low'da çalışıyor")
+  // Kişinin kendi ayarı (Max) oto modda anılmaz.
+  expect(await ui.find({ type: 'Text', text: /Max/ })).toBeUndefined()
   await ui.unmount()
 })
 

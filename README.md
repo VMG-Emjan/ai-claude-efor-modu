@@ -9,9 +9,9 @@
 Every request is measured on five dimensions and matched to an effort level, Low to Max.<br />
 It tells you, asks you, or switches for you when your current setting doesn't fit.
 
-[![Version](https://img.shields.io/badge/version-0.4.0-4493f8?style=flat-square)](.claude-plugin/plugin.json)
+[![Version](https://img.shields.io/badge/version-0.5.0-4493f8?style=flat-square)](.claude-plugin/plugin.json)
 [![CI](https://img.shields.io/github/actions/workflow/status/VMG-Emjan/ai-claude-efor-modu/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/VMG-Emjan/ai-claude-efor-modu/actions/workflows/ci.yml)
-[![Tests](https://img.shields.io/badge/tests-45%20passing-2ea44f?style=flat-square)](docs/development.md)
+[![Tests](https://img.shields.io/badge/tests-54%20passing-2ea44f?style=flat-square)](docs/development.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-2ea44f?style=flat-square)](LICENSE)
 [![Claude Code plugin](https://img.shields.io/badge/Claude%20Code-plugin-d97757?style=flat-square)](.claude-plugin/marketplace.json)
 [![TypeScript](https://img.shields.io/badge/TypeScript-hooks-3178c6?style=flat-square&logo=typescript&logoColor=white)](hooks)
@@ -47,7 +47,11 @@ two matched, keeps a task on one level while it runs, and shows what that saved.
 > A short summary task. Lower effort finishes faster and spends fewer tokens.
 > [ Switch to Low ]  [ Hide ]
 
-After each turn the status line reports the outcome, for example
+In auto mode the line above the prompt shows the level the message runs on, for example
+`⚡ Effort mode · auto This message runs on Medium.` The app's own effort
+picker follows it only if you allow that ([picker sync](docs/modes.md#picker-sync)).
+
+In ask and suggest mode the status line reports the outcome after each turn, for example
 `⚡ Low saved ~3.6k tokens (Max would be ~4.0k)` or
 `⚡ Medium fit · 2.1k tokens; High would be ~3.6k`.
 
@@ -61,7 +65,7 @@ classifier understands requests in both languages.
 | Task lock and retries | follow-ups never drop the level; retries climb to at least High ([details](docs/how-it-decides.md#task-lock)) |
 | Folder and word rules | `/efor rule add folder "Tekla MCP" at-least high` ([details](docs/how-it-decides.md#rules)) |
 | Model suggestions | optional auto model with strict downgrade rules ([details](docs/model-suggestions-and-auto-model.md)) |
-| Effort pane and stats | agents, tokens, estimated savings ([details](docs/effort-pane.md)) |
+| Effort pane and stats | settings buttons, agents, tokens, estimated savings ([details](docs/effort-pane.md)) |
 
 ## Get started
 
@@ -113,7 +117,7 @@ Details: [How it decides](docs/how-it-decides.md) · [Design notes](docs/design-
 ## Quality
 
 - CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs `claude plugin validate .` and `claude plugin test .` on every push; the latest run on `main` passed.
-- 45 tests in `hooks/efor.test.tsx` and `hooks/v2.test.tsx` (classifier, level rule, task lock, retries, context setting, rules, model safety rules, savings, interface language); run them with `claude plugin test .`.
+- 54 tests in `hooks/efor.test.tsx` and `hooks/v2.test.tsx` (classifier, level rule, task lock, retries, context setting, rules, model safety rules, savings, interface language); run them with `claude plugin test .`.
 
 ## Known limitations
 

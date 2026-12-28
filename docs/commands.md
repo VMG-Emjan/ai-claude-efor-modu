@@ -12,13 +12,14 @@
 | `/efor auto-model on` · `off` | Auto model on / off |
 | `/efor rule …` | Folder and keyword rules |
 | `/efor stats` | Token savings and level distribution |
-| `/efor pane` · `/efor pane off` | Opens / closes the effort pane |
+| `/efor pane` · `/efor pane off` | Opens / closes the effort pane (settings buttons, agents, tokens) |
+| `/efor picker on` · `/efor picker off` | Picker sync on / off ([details](modes.md#picker-sync)) |
 | `/efor context <0-10>` | How many previous turns the classifier reads (default 3, 0 off) |
 | `/efor lang en` · `/efor lang tr` | Interface language (English by default) |
 | `/efor <task description>` | Which effort fits that task, e.g. `/efor review the lease contract` |
 
 Every command also has a Turkish form: `aç`, `kapat`, `sor`, `öneri`, `oto`, `yerel`,
-`oto-model aç`, `kural`, `istatistik`, `panel`, `dil`, `baglam`.
+`oto-model aç`, `kural`, `istatistik`, `panel`, `seçici`, `dil`, `baglam`.
 
 The banner's switch button runs Claude Code's own `/effort <level>` command, which in
 the terminal also saves the level as that model's default (except Max). If `/effort`

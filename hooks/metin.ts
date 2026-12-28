@@ -25,6 +25,8 @@ export type Ayar = {
   dil: Dil
   modelOto: boolean
   panel: boolean
+  /** Oto modda uygulamanın efor seçicisi de seçilen seviyeye getirilsin mi (yalnız kişi araca izin verdiyse). */
+  secici: boolean
   /** Bağlam olarak okunan önceki tur sayısı (0 kapalı). */
   baglam: number
 }
@@ -65,7 +67,7 @@ const tr = {
   faydaYukari: 'Yüksek efor işi birkaç kez kontrol ederek yapar.',
   gecButon: (t: Seviye, asagi: boolean) => `${AD[t].a} ${asagi ? 'geç' : 'çık'}`,
   gizle: 'Gizle',
-  otoBanner: (t: Seviye, m: Seviye) => `Bu tur ${AD[t].da} çalışıyor; senin ayarın ${AD[m].ad}.`,
+  otoBanner: (t: Seviye) => `Bu mesaj ${AD[t].da} çalışıyor.`,
   gecildi: (t: Seviye) => `Efor ${AD[t].a} alındı. Sonraki mesajlarda geçerli.`,
   modelOneri: (hedef: ModelAile, yukari: boolean) =>
     yukari
@@ -110,7 +112,8 @@ const tr = {
         '/efor baglam <0-10>: kaç önceki mesaj turunu okusun (varsayılan 3, 0 kapalı)',
         '/efor kural: klasör ve kelime kuralları',
         '/efor istatistik: token kazancı ve dağılım',
-        '/efor panel: ajanları ve eforlarını gösteren paneli açar',
+        '/efor panel: ayar düğmelerini, ajanları ve eforlarını gösteren paneli açar',
+        '/efor seçici aç · kapat: oto modda uygulamanın efor seçicisini de değiştirir (araca izin verdiysen)',
         '/efor dil en · /efor dil tr: arayüz dili',
         '/efor <iş tarifi>: o iş için hangi eforun uygun olduğunu söyler',
       ],
@@ -172,7 +175,25 @@ const tr = {
       '',
       "Tahmin, eforun çıktı token'ına kaba etkisine dayanır (Max ≈ 4×Medium). Grafik için: /efor panel",
     ].join('\n'),
-  panelAna: 'Ana sohbet',
+  seciciAcik: 'Seçici eşitleme açık: izin verdiysen uygulamanın efor seçicisi de oto modun seçtiği seviyeye gelir.',
+  seciciKapali: 'Seçici eşitleme kapalı: uygulamanın efor seçicisine dokunmam.',
+  ayarlar: 'Ayarlar',
+  ayarEfor: 'Efor modu',
+  ayarMod: 'Mod',
+  ayarSecici: 'Seçiciyi eşitle',
+  ayarDil: 'Dil',
+  ayarAcik: 'Açık',
+  ayarKapali: 'Kapalı',
+  modAdi: { oto: 'Oto', sor: 'Sor', oneri: 'Öneri' } as Record<Mod, string>,
+  modAciklama: {
+    oto: 'Seviyeyi her mesajda kendisi seçer.',
+    sor: 'Seviye uymuyorsa önce sana sorar.',
+    oneri: 'Yalnızca önerir, kendisi değiştirmez.',
+  } as Record<Mod, string>,
+  kapaliAciklama: 'Kapalıyken efor seviyesine karışmaz.',
+  seciciAciklama: 'İzin verdiysen uygulamadaki efor yazısı da değişir.',
+  panelSeviye: 'Efor seviyesi',
+  panelOzet: (tur: number, token: string) => `${tur} mesajda ${token} token`,
   panelAjanlar: 'Ajanlar',
   panelAjanYok: 'Bu oturumda alt ajan çalışmadı.',
   panelTasarruf: 'Token',
@@ -197,7 +218,7 @@ const en: Metin = {
   faydaYukari: 'Higher effort checks the work several times.',
   gecButon: (t: Seviye) => `Switch to ${AD[t].ad}`,
   gizle: 'Hide',
-  otoBanner: (t: Seviye, m: Seviye) => `This turn runs on ${AD[t].ad}; your setting is ${AD[m].ad}.`,
+  otoBanner: (t: Seviye) => `This message runs on ${AD[t].ad}.`,
   gecildi: (t: Seviye) => `Effort set to ${AD[t].ad}. Applies from your next message.`,
   modelOneri: (hedef: ModelAile, yukari: boolean) =>
     yukari
@@ -243,6 +264,7 @@ const en: Metin = {
         '/efor rule: folder and keyword rules',
         '/efor stats: token savings and distribution',
         '/efor pane: opens the pane with agents and their effort',
+        '/efor picker on · off: in auto mode also moves the app\'s effort picker (if you allowed the tool)',
         '/efor lang en · /efor lang tr: interface language',
         '/efor <task description>: tells you which effort fits that task',
       ],
@@ -304,7 +326,25 @@ const en: Metin = {
       '',
       'Estimates use the rough effect of effort on output tokens (Max ≈ 4×Medium). For the chart: /efor pane',
     ].join('\n'),
-  panelAna: 'Main chat',
+  seciciAcik: "Picker sync on: if you allowed it, the app's effort picker also moves to the level auto mode picks.",
+  seciciKapali: "Picker sync off: I leave the app's effort picker alone.",
+  ayarlar: 'Settings',
+  ayarEfor: 'Effort mode',
+  ayarMod: 'Mode',
+  ayarSecici: 'Sync the picker',
+  ayarDil: 'Language',
+  ayarAcik: 'On',
+  ayarKapali: 'Off',
+  modAdi: { oto: 'Auto', sor: 'Ask', oneri: 'Suggest' } as Record<Mod, string>,
+  modAciklama: {
+    oto: 'Picks the level itself for each message.',
+    sor: 'Asks you first when the level does not fit.',
+    oneri: 'Only suggests, never changes the level.',
+  } as Record<Mod, string>,
+  kapaliAciklama: 'While off, it leaves the effort level alone.',
+  seciciAciklama: "If you allowed it, the app's effort picker follows too.",
+  panelSeviye: 'Effort level',
+  panelOzet: (tur: number, token: string) => `${token} tokens in ${tur} messages`,
   panelAjanlar: 'Agents',
   panelAjanYok: 'No subagents ran in this session.',
   panelTasarruf: 'Tokens',
