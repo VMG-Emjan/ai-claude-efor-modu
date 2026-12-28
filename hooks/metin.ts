@@ -90,6 +90,8 @@ const tr = {
   ultraDurum: {
     istendi: 'Ultracode yalnız bu iş için istendi.',
     basladi: 'Ultracode bu iş için başladı.',
+    bitti: 'Ultracode bu iş için bitti.',
+    durdu: 'Ultracode bitmeden durdu.',
     baslamadi: 'Ultracode bu işte başlayamadı.',
     kullanilmadi: 'Claude bu işte ultracode kullanmadı.',
   } as Record<UltraDurum, string>,
@@ -218,6 +220,12 @@ const tr = {
   } as Record<Mod, string>,
   kapaliAciklama: 'Kapalıyken efor seviyesine karışmaz.',
   seciciAciklama: 'İzin verdiysen uygulamadaki efor yazısı da değişir.',
+  ultraCalisiyor: 'Ultracode çalışıyor',
+  ultraSayac: (calisan: number, biten: number) =>
+    calisan + biten === 0 ? 'ajanlar başlıyor' : `${calisan} ajan çalışıyor · ${biten} bitti`,
+  ayarUltraAnahtar: 'Bütün sohbette ultracode',
+  ultraAnahtarAciklama: 'Uygulamanın efor menüsündeki anahtarı sen açarsın; çok daha fazla token harcar.',
+  eforMenusuAcilamadi: "Menü açılamadı. Ctrl+Shift+E'ye bas (Mac'te Cmd+Shift+E).",
   ayarIzin: 'İzin modu',
   izinAciklama: 'Uygulamanın mod menüsünü açar; modu sen seçersin.',
   izinAc: 'Menüyü aç',
@@ -268,6 +276,8 @@ const en: Metin = {
   ultraDurum: {
     istendi: 'Ultracode requested for this task only.',
     basladi: 'Ultracode started for this task.',
+    bitti: 'Ultracode finished for this task.',
+    durdu: 'Ultracode stopped before it finished.',
     baslamadi: 'Ultracode could not start for this task.',
     kullanilmadi: 'Claude did not use ultracode for this task.',
   } as Record<UltraDurum, string>,
@@ -396,6 +406,12 @@ const en: Metin = {
   } as Record<Mod, string>,
   kapaliAciklama: 'While off, it leaves the effort level alone.',
   seciciAciklama: "If you allowed it, the app's effort picker follows too.",
+  ultraCalisiyor: 'Ultracode is running',
+  ultraSayac: (calisan: number, biten: number) =>
+    calisan + biten === 0 ? 'agents are starting' : `${calisan} ${calisan === 1 ? 'agent' : 'agents'} working · ${biten} done`,
+  ayarUltraAnahtar: 'Ultracode for the whole chat',
+  ultraAnahtarAciklama: "You turn it on in the app's effort menu; it uses many more tokens.",
+  eforMenusuAcilamadi: 'The menu could not open. Press Ctrl+Shift+E (Cmd+Shift+E on Mac).',
   ayarIzin: 'Permission mode',
   izinAciklama: "Opens the app's mode menu; you pick the mode.",
   izinAc: 'Open menu',

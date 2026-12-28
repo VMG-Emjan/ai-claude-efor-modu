@@ -18,6 +18,7 @@ export type PanelVerisi = {
     ultracode: (u: UltracodeModu) => Promise<unknown>
     dil: () => Promise<unknown>
     izinMenusu: () => Promise<unknown>
+    eforMenusu: () => Promise<unknown>
   }
   ana: { efor?: Seviye; model?: string }
   kilit?: Kilit
@@ -121,8 +122,15 @@ export function paneliCiz($: EngineInterface, e: RenderInput, v: PanelVerisi) {
             dugme(`ayar-ultra-${u}`, t.ultraAdi[u], v.ayar.acik && v.ayar.ultracode === u, () => v.eylem.ultracode(u)),
           ),
         ),
+        // Uygulamanın menüleri yalnız masaüstündedir; başka yüzeyde bu satırlar çizilmez.
+        e.surface === 'desktop'
+          ? ayarSatiri(
+              t.ayarUltraAnahtar,
+              t.ultraAnahtarAciklama,
+              dugme('ayar-efor-menu', t.izinAc, false, v.eylem.eforMenusu),
+            )
+          : null,
         ayarSatiri(t.ayarSecici, t.seciciAciklama, acKapaDugmesi('ayar-secici', v.ayar.secici, v.eylem.secici)),
-        // İzin modu menüsü masaüstü uygulamasınındır; başka yüzeyde satır çizilmez.
         e.surface === 'desktop'
           ? ayarSatiri(t.ayarIzin, t.izinAciklama, dugme('ayar-izin', t.izinAc, false, v.eylem.izinMenusu))
           : null,

@@ -20,7 +20,7 @@ import { kurallariUygula } from './kurallar'
 import type { Kural } from './kurallar'
 import { METIN } from './metin'
 import type { Ayar, Mod, UltracodeModu } from './metin'
-import { modMenusunuAc } from './modmenu'
+import { menuyuAc } from './modmenu'
 import { aile, devamModeli, modelKarari } from './model'
 import { PANE, paneliCiz } from './panel'
 import {
@@ -45,6 +45,18 @@ import {
   yerelYeniIs,
 } from './siniflandir'
 import type { Gecmis, Tavsiye } from './siniflandir'
+import {
+  akisAjaniBasladi,
+  akisAjaniBitti,
+  akisBasladi,
+  akisBitti,
+  akisSayisi,
+  akislariDenetle,
+  bildirimCoz,
+  ultraEtiketi,
+  ultraKarti,
+} from './ultra'
+import type { AkisSayisi } from './ultra'
 
 // Oturumun değerleri ($.state): yeniden yüklemede korunur. Alanlar değişirse `shape` etiketini artır.
 const oneri = atom({ plugin: 'efor-modu', key: 'oneri' } as const, null, { shape: 'oneri-3' })
@@ -383,6 +395,10 @@ async function ultracodeKarari(
 const ultraYaz = ($: EngineInterface, durum: UltraDurum) =>
   update($, oturum, o => (durum === 'istendi' || o.ultra ? { ...o, ultra: durum } : o))
 
+/** Son iş akışı da bitince, bu mesajda başlamış olan ultracode'un sonucunu yazar. */
+const ultraSonu = ($: EngineInterface, durum: 'bitti' | 'durdu') =>
+  update($, oturum, o => (o.ultra === 'basladi' ? { ...o, ultra: durum } : o))
+
 /** Bir istek için öneri sayacını en fazla bir kez artırır. */
 async function oneriSay($: EngineInterface, b: Bekleyen) {
   if (b.sayildi) return
@@ -456,6 +472,18 @@ async function seciciyiAyarla($: EngineInterface, hedef: Seviye): Promise<boolea
   }
 }
 
+/**
+ * Uygulamanın kendi Ultracode anahtarı bu sohbette açık mı. Seçiciye seviye yazmak bazı durumlarda bu
+ * anahtarı kapatır; açıkken seçiciye dokunulmaz.
+ */
+async function uygulamaUltra($: EngineInterface): Promise<boolean> {
+  try {
+    return (await $.settings.read({ source: 'flag', key: 'ultracode' })) === true
+  } catch {
+    return false
+  }
+}
+
 /** Seçiciyi `hedef`e getirir ve kişinin kendi ayarını sonradan geri dönmek için saklar. */
 async function seciciyiEsitle($: EngineInterface, hedef: Seviye, kisi: Seviye) {
   if (!(await seciciyiAyarla($, hedef))) return
@@ -465,7 +493,7 @@ async function seciciyiEsitle($: EngineInterface, hedef: Seviye, kisi: Seviye) {
 /** Oto mod ya da eşitleme kapanınca seçiciyi kişinin kendi ayarına döndürür. */
 async function seciciyiGeriAl($: EngineInterface) {
   const { secici } = await read($, oturum)
-  if (!secici) return
+  if (!secici || (await uygulamaUltra($))) return
   if (secici.kisi !== secici.ayarlanan && !(await seciciyiAyarla($, secici.kisi))) return
   await update($, oturum, ({ secici: _eski, ...o }) => o)
 }
@@ -495,7 +523,8 @@ async function turBasi($: EngineInterface, b: Bekleyen, turnId: string, gorulen:
   const bekle = (ayar.mod !== 'oneri' && !(ayar.mod === 'sor' && sorma)) || ayar.modelOto
   let t = bekle ? await tavsiyeBekle($, b) : b.tavsiye
   // Ajanları yöneten ana model az düşünürse ultracode zayıflar: en az High (kişinin kuralı yine üstündür).
-  if (t && b.ultracode && !t.kural && SIRA[t.seviye] < SIRA.high) t = { ...t, seviye: 'high' }
+  const anahtarAcik = await uygulamaUltra($)
+  if (t && (b.ultracode || anahtarAcik) && !t.kural && SIRA[t.seviye] < SIRA.high) t = { ...t, seviye: 'high' }
   if (t) {
     b.tavsiye = t
     if (ayar.mod === 'sor' && !sorma && t.seviye !== simdiki) await sor($, b, t, simdiki, ayar.dil)
@@ -504,7 +533,7 @@ async function turBasi($: EngineInterface, b: Bekleyen, turnId: string, gorulen:
       const hedef: Seviye = t.seviye === 'max' ? 'xhigh' : t.seviye
       if (hedef !== simdiki) b.uygulanan = hedef
       // Beklenmez: iş zaten bu seviyeyle başlar, seçici arkadan yetişir.
-      if (ayar.secici && hedef !== gorulen) void seciciyiEsitle($, hedef, kisi).catch(() => undefined)
+      if (ayar.secici && !anahtarAcik && hedef !== gorulen) void seciciyiEsitle($, hedef, kisi).catch(() => undefined)
     }
     if (t.yeniIs === false && kilit) b.kilitSeviyesi = kilit.seviye
     modelSec(b, t, model, ayar, kilit)
@@ -946,6 +975,7 @@ export const register: Register = on => {
         turlar.delete(e.turnId)
       }
       if (e.agentId !== undefined) {
+        await akisAjaniBitti($, e.agentId)
         const durum: AjanSatiri['durum'] = e.reason === 'answer' ? 'bitti' : e.reason === 'aborted' ? 'durdu' : 'hata'
         await ajanGuncelle($, e.agentId, a => (a.isAkisi ? { ...a, durum } : a))
       } else if (e.reason === 'answer' && (await read($, oturum)).ultra === 'istendi') {
@@ -961,15 +991,46 @@ export const register: Register = on => {
   on('tool.call', { tool: 'Workflow' }, async ($, e, next) => {
     const r = await next(e)
     try {
-      if (e.agentId === undefined) await ultraYaz($, r.deny !== undefined || r.isError ? 'baslamadi' : 'basladi')
+      if (e.agentId === undefined) {
+        const olmadi = r.deny !== undefined || r.isError === true
+        await ultraYaz($, olmadi ? 'baslamadi' : 'basladi')
+        if (!olmadi) await akisBasladi($, r.result)
+      }
     } catch {
       // durum gösterilemese de iş akışı sürer
     }
     return r
   })
 
+  // İş akışının bittiğini ilk haber veren kayıt budur; kişi durdurduğunda başka haber gelmez.
+  on('session.append', { door: 'queue' }, async ($, e, next) => {
+    const r = await next(e)
+    try {
+      const b = bildirimCoz(e.message.content)
+      if (b && (await akisBitti($, b.taskId))) await ultraSonu($, b.durum === 'completed' ? 'bitti' : 'durdu')
+    } catch {
+      // gösterge güncellenemese de bildirim iletilir
+    }
+    return r
+  })
+
+  on('classic.Stop', async ($, e, next) => {
+    try {
+      // Liste yoksa bilinmiyor demektir, bitti demek değil.
+      if (e.background_tasks && (await akislariDenetle($, e.background_tasks))) await ultraSonu($, 'bitti')
+    } catch {
+      // yedek denetim; tur yine biter
+    }
+    return next(e)
+  })
+
   on('agent.spawn', async ($, e, next) => {
     const r = await next(e)
+    try {
+      if (r && !r.deny && r.agentId && e.workflow) await akisAjaniBasladi($, e.workflow.runId, r.agentId)
+    } catch {
+      // gösterge güncellenemese de ajan başlar
+    }
     try {
       if (r && !r.deny && r.agentId) {
         const ayar = await ayarOku($)
@@ -1037,8 +1098,12 @@ export const register: Register = on => {
         await ayarYaz($, a, { dil: a.dil === 'tr' ? 'en' : 'tr' })
       },
       izinMenusu: async () => {
-        if (await modMenusunuAc($)) return
+        if (await menuyuAc($, 'izin')) return
         $.ui.toast(METIN[(await ayarOku($)).dil].izinAcilamadi)
+      },
+      eforMenusu: async () => {
+        if (await menuyuAc($, 'efor')) return
+        $.ui.toast(METIN[(await ayarOku($)).dil].eforMenusuAcilamadi)
       },
     }
     return paneliCiz($, e, {
@@ -1057,7 +1122,9 @@ export const register: Register = on => {
     let o: Oneri | null = null
     let ayar: Ayar | undefined
     let ultra: UltraDurum | undefined
+    let sayi: AkisSayisi | undefined
     try {
+      sayi = await akisSayisi($)
       o = await read($, oneri)
       ultra = (await read($, oturum)).ultra
       ayar = await ayarOku($)
@@ -1065,8 +1132,42 @@ export const register: Register = on => {
       // okunamazsa şerit çizilmez, istem alanı bozulmaz
     }
     if (e.props.hasSurvey) return next(e)
-    if (o) return serit($, e, o, ayar?.dil ?? 'en', ultra)
-    return ayar?.acik && ayar.mod === 'oto' ? otoSatiri($, e, ayar) : next(e)
+    const dil = ayar?.dil ?? 'en'
+    const kart = ayar?.acik ? sayi : undefined
+    // Kart çıkınca "başladı" yazısı tekrar olur.
+    const alt = o
+      ? serit($, e, o, dil, kart && ultra === 'basladi' ? undefined : ultra)
+      : ayar?.acik && ayar.mod === 'oto'
+        ? otoSatiri($, e, ayar)
+        : undefined
+    if (!kart) return alt ?? next(e)
+    const { Box } = $.ui.resolve(e)
+    return (
+      <Box flexDirection="column" rowGap="xs">
+        {ultraKarti($, e, kart, dil)}
+        {alt ?? (await next(e))}
+      </Box>
+    )
+  })
+
+  // Sağ altta, model ve efor seçicisinin yanında: kişinin ultracode'u aradığı yer.
+  on('ui.render', { component: 'SessionMode' }, async ($, e, next) => {
+    let sayi: AkisSayisi | undefined
+    try {
+      if ((await ayarOku($)).acik) sayi = await akisSayisi($)
+    } catch {
+      // okunamazsa etiket çizilmez
+    }
+    if (!sayi) return next(e)
+    const etiket = ultraEtiketi(sayi)
+    if (e.surface !== 'desktop') return next({ ...e, props: { ...e.props, modes: [...e.props.modes, etiket] } })
+    const { Box, Text } = $.ui.resolve(e)
+    return (
+      <Box flexDirection="row" gap={1}>
+        {await next(e)}
+        <Text bold color="autoAccept">{`● ${etiket}`}</Text>
+      </Box>
+    )
   })
 
   on('command.run', { command: 'efor' }, async ($, e) => ({ text: await eforKomutu($, e.args.trim()) }))

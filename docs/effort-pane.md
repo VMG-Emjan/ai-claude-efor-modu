@@ -7,6 +7,8 @@
 
 - **Settings** — buttons for effort mode on/off, the mode, ultracode, picker sync and language. The
   Settings button above the prompt opens the pane too
+- **Ultracode for the whole chat** — in the desktop app, a button that opens the app's effort menu
+  (Ctrl+Shift+E), where you turn on the app's own Ultracode setting. It works like the next one
 - **Permission mode** — in the desktop app, a button that opens the app's own mode menu. You pick
   the mode there; the plugin never changes it. On Windows it presses the app's shortcut
   (Ctrl+Shift+M) through PowerShell, only while Claude is the window in front. If that fails, and

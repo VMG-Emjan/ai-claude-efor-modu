@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.7.1
+
+- **You can see ultracode while it runs.** A card above the prompt and a short label next to the
+  model and effort pickers ("Ultracode 3/8": 3 of the 8 agents started so far are done). They
+  stay until the work really ends, also when you send another message.
+- **Button for the app's own Ultracode setting.** The pane opens the app's effort menu, where you
+  can turn ultracode on for the whole chat. The plugin never turns it on.
+- When that setting is on, effort stays at High or above and the plugin leaves the picker alone,
+  because writing a level there can turn the setting off.
+
 ## 0.7.0
 
 - **Clearer ultracode question.** It now says that Yes covers only this task and does not change

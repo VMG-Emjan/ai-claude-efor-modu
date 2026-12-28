@@ -17,6 +17,7 @@ import {
   yerelYeniIs,
 } from './siniflandir'
 import type { Boyutlar, Tavsiye } from './siniflandir'
+import { bildirimCoz, ultraEtiketi } from './ultra'
 
 // ---------------------------------------------------------------- ortak kurulum
 
@@ -694,6 +695,115 @@ test('ultracode durumu: istendi, başladı, başlayamadı, kullanılmadı; yeni 
   await ui.unmount()
 })
 
+const bildirim = (id: string, durum: string) =>
+  `<task-notification>\n<task-id>${id}</task-id>\n<status>${durum}</status>\n<summary>x</summary>\n</task-notification>`
+const kuyruga = ($: any, text: string) =>
+  $.session.append({ door: 'queue', origin: { kind: 'engine' }, message: { type: 'user', content: [{ type: 'text', text }] } })
+const ETIKET = { plugin: 'efor-modu', component: 'SessionMode', props: { modes: [] } } as const
+
+test('iş akışı bildirimi: yalnız motorun zarfı okunur, kişinin yazdığı sayılmaz', () => {
+  expect(bildirimCoz([{ type: 'text', text: bildirim('w1', 'killed') }])).toEqual({ taskId: 'w1', durum: 'killed' })
+  expect(bildirimCoz(bildirim('w1', 'completed'))).toEqual({ taskId: 'w1', durum: 'completed' })
+  expect(bildirimCoz([{ type: 'text', text: `şuna bak: ${bildirim('w1', 'completed')}` }])).toBeUndefined()
+  expect(bildirimCoz([{ type: 'text', text: 'devam et' }])).toBeUndefined()
+  expect(bildirimCoz(undefined)).toBeUndefined()
+  expect(ultraEtiketi({ calisan: 0, biten: 0 })).toBe('Ultracode')
+  expect(ultraEtiketi({ calisan: 5, biten: 3 })).toBe('Ultracode 3/8')
+})
+
+const canliKur = async ($: any, on: any) => {
+  let no = 0
+  on('tool.call', { tool: 'Workflow' }, () => ({ result: { status: 'async_launched', taskId: `w${++no}`, runId: `r${no}` } }) as any)
+  on('session.append', (_: unknown, e: any, next: any) => next(e))
+  on('classic.Stop', () => ({}) as any)
+  on('ui.render', { component: 'SessionMode' }, ($$: any, e: any) => $$.ui.resolve(e).Text({ children: '' }))
+  await ultraKur($, on, undefined, { secim: 0 })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  return {
+    ui,
+    gorunur: (text: RegExp) => bekle(async () => (await ui.find({ type: 'Text', text })) !== undefined),
+    yok: (text: RegExp) => bekle(async () => (await ui.find({ type: 'Text', text })) === undefined),
+    baslat: () => $.tool.call({ tool: 'Workflow', script: 'x' } as any),
+    ajan: (runId: string) =>
+      $.agent.spawn({ description: 'a', subagentType: 'x', prompt: 'incele', workflow: { runId, agentIndex: 1 } } as any),
+    ajanBitti: (agentId: string) => $.turn.complete({ ...turBitti(agentId, 5), agentId } as any),
+  }
+}
+
+test('ultracode kartı: ajanları sayar, yeni mesajda kalır, bildirim gelince kapanır', async ($, on) => {
+  const k = await canliKur($, on)
+  await $.prompt.submit(istem('Tüm projeyi baştan sona denetle'))
+  await adim($, 't1', 0, 'low')
+  await k.yok(/Ultracode çalışıyor/)
+  await k.baslat()
+  await k.gorunur(/Ultracode çalışıyor/)
+  await k.gorunur(/ajanlar başlıyor/)
+  await k.ajan('r1')
+  await k.ajan('r1')
+  await k.gorunur(/2 ajan çalışıyor · 0 bitti/)
+  // Ajanlar arasındaki boşlukta da iş sürüyordur.
+  await k.ajanBitti('ajan-1')
+  await k.ajanBitti('ajan-2')
+  await k.gorunur(/0 ajan çalışıyor · 2 bitti/)
+  await $.prompt.submit(istem('bu arada notları özetle'))
+  await k.gorunur(/Ultracode çalışıyor/)
+  // Başka bir görevin bildirimi ve kişinin mesajı kapatmaz.
+  await kuyruga($, bildirim('baska', 'completed'))
+  await kuyruga($, 'w1 completed')
+  await k.gorunur(/Ultracode çalışıyor/)
+  await kuyruga($, bildirim('w1', 'completed'))
+  await k.yok(/Ultracode çalışıyor/)
+  // Aynı bildirim ikinci kez gelebilir.
+  await kuyruga($, bildirim('w1', 'completed'))
+  await k.yok(/Ultracode çalışıyor/)
+  await k.ui.unmount()
+})
+
+test('ultracode kartı: durdurulan iş, iki iş akışı ve kaçan bildirim', async ($, on) => {
+  const k = await canliKur($, on)
+  await $.prompt.submit(istem('Tüm projeyi baştan sona denetle'))
+  await adim($, 't1', 0, 'low')
+  await k.baslat()
+  await k.baslat()
+  await kuyruga($, bildirim('w1', 'completed'))
+  await k.gorunur(/Ultracode çalışıyor/)
+  await kuyruga($, bildirim('w2', 'killed'))
+  await k.yok(/Ultracode çalışıyor/)
+  await k.gorunur(/bitmeden durdu/)
+  // Bildirim kaçarsa motorun görev listesi düzeltir; liste yoksa bilinmiyordur.
+  await k.baslat()
+  await k.gorunur(/Ultracode çalışıyor/)
+  await $.classic.Stop({ hook_event_name: 'Stop' } as any)
+  await $.classic.Stop({ hook_event_name: 'Stop', background_tasks: [{ id: 'w3', type: 'workflow', status: 'running' }] } as any)
+  await k.gorunur(/Ultracode çalışıyor/)
+  await $.classic.Stop({ hook_event_name: 'Stop', background_tasks: [] } as any)
+  await k.yok(/Ultracode çalışıyor/)
+  await k.ui.unmount()
+})
+
+test('ultracode etiketi seçicinin yanında yalnız iş akışı sürerken görünür', async ($, on) => {
+  const k = await canliKur($, on)
+  const alt = await $.ui.mount({ ...ETIKET, surface: 'desktop' } as any)
+  expect(await alt.find({ type: 'Text', text: /Ultracode/ })).toBeUndefined()
+  await k.baslat()
+  await k.ajan('r1')
+  await bekle(async () => (await alt.find({ type: 'Text', text: /● Ultracode 0\/1/ })) !== undefined)
+  await kuyruga($, bildirim('w1', 'completed'))
+  await bekle(async () => (await alt.find({ type: 'Text', text: /Ultracode/ })) === undefined)
+  await alt.unmount()
+  await k.ui.unmount()
+})
+
+test('uygulamanın Ultracode anahtarı açıksa efor High altına inmez ve seçiciye dokunulmaz', async ($, on) => {
+  on('settings.read', (_: unknown, e: any) => ({ value: e.source === 'flag' ? { ultracode: true } : {} }) as any)
+  const k = kur(on, [DUSUK], { mod: 'oto' }, { izin: 'allow' })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true } as any)
+  await $.prompt.submit(istem('Bu notları kısaca özetle'))
+  await adim($, 't1', 0, 'medium')
+  expect(k.eforlar).toEqual(['high'])
+  expect(k.secici).toEqual([])
+})
+
 test('iş akışının ajanı kendi turu bitince panelde bitti olur; sıradan ajan raporunu bekler', async ($, on) => {
   await ultraKur($, on, undefined)
   const baslat = (workflow?: object) =>
@@ -743,6 +853,12 @@ test('izin modu düğmesi yalnızca uygulamanın menüsünü açar, mod değişt
   await ui.press({ key: 'ayar-izin' })
   await bekle(async () => k.uyarilar.length === 1)
   expect(k.uyarilar[0]).toContain('Ctrl+Shift+M')
+  // Efor menüsünün düğmesi kendi kısayoluna basar.
+  kod = 0
+  await ui.press({ key: 'ayar-efor-menu' })
+  await bekle(async () => calisan.length === 3)
+  expect(calisan[2]?.at(-1)).toContain('0x45')
+  expect(calisan[0]?.at(-1)).toContain('0x4D')
   expect(k.araclar).toEqual([])
   await ui.unmount()
 })

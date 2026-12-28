@@ -47,4 +47,11 @@ Code's own permission question and limits still apply. To use ultracode for the 
 pick it in that menu or type `/effort ultracode`.
 
 The Ultracode row in the pane, and in auto mode the line above the prompt, say what happened to
-the last message: requested, started, could not start, or not used by Claude. Nothing happens where the Workflow tool is not available.
+the last message: requested, started, finished, stopped, could not start, or not used by Claude.
+
+While a workflow runs, a card above the prompt shows how many agents are working and done, and in
+the desktop app a label next to the pickers shows the same ("Ultracode 3/8"). The second number
+counts the agents started so far, so it can grow. Both close when the work ends.
+
+If you turn on the app's own Ultracode setting, the plugin keeps effort at High or above in that
+chat and does not move the picker. Nothing happens where the Workflow tool is not available.

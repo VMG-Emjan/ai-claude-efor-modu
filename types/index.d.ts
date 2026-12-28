@@ -31,9 +31,18 @@ export type Kilit = {
 
 /**
  * Son mesaj için istenen ultracode'un durumu. Uygulamanın sohbet geneli Ultracode ayarı değildir; onu eklenti
- * göremez. basladi: Workflow aracı bu iş için gerçekten başladı.
+ * göremez. basladi: Workflow aracı bu iş için gerçekten başladı; durdu: hata verdi ya da kişi durdurdu.
  */
-export type UltraDurum = 'istendi' | 'basladi' | 'baslamadi' | 'kullanilmadi'
+export type UltraDurum = 'istendi' | 'basladi' | 'bitti' | 'durdu' | 'baslamadi' | 'kullanilmadi'
+
+/** Arka planda süren bir iş akışı (Workflow). */
+export type IsAkisi = {
+  taskId: string
+  runId?: string
+  /** Çalışan ajanların kimlikleri. */
+  calisan: string[]
+  biten: number
+}
 
 /** Bu oturuma özel durum (yeniden yüklemede korunur, oturum bitince gider). */
 export type Oturum = {
@@ -91,6 +100,7 @@ declare module 'claude-code' {
       oneri: Shaped<Oneri | null>
       oturum: Shaped<Oturum>
       ajanlar: Shaped<AjanSatiri[]>
+      akislar: Shaped<IsAkisi[]>
       istatistik: Shaped<Istatistik>
     }
   }
