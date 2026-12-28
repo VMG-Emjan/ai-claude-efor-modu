@@ -41,5 +41,10 @@ tokens, so a hard but single problem gets higher effort instead.
 | **off** | Never suggests it; typing `ultracode` yourself still works |
 
 The plugin adds a note to that one message that says what you chose, and does not change
-your text. Session-wide ultracode stays off, so Claude Code's own permission question and
-limits still apply. Nothing happens where the Workflow tool is not available.
+your text. It covers only that task: the Ultracode setting in the app's effort menu is for the
+whole chat, and the plugin neither changes nor sees it, so it does not turn on there. Claude
+Code's own permission question and limits still apply. To use ultracode for the whole chat,
+pick it in that menu or type `/effort ultracode`.
+
+The Ultracode row in the pane, and in auto mode the line above the prompt, say what happened to
+the last message: requested, started, could not start, or not used by Claude. Nothing happens where the Workflow tool is not available.

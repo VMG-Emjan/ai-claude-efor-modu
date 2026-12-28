@@ -1,6 +1,6 @@
 import type { EngineInterface, RenderInput } from 'claude-code'
 
-import type { AjanSatiri, Dil, Istatistik, Kilit, Seviye } from '../types'
+import type { AjanSatiri, Dil, Istatistik, Kilit, Seviye, UltraDurum } from '../types'
 import { kisa, metinGrafik, svgGrafik } from './istatistik'
 import { METIN } from './metin'
 import { SEVIYELER } from './siniflandir'
@@ -17,9 +17,11 @@ export type PanelVerisi = {
     secici: () => Promise<unknown>
     ultracode: (u: UltracodeModu) => Promise<unknown>
     dil: () => Promise<unknown>
+    izinMenusu: () => Promise<unknown>
   }
   ana: { efor?: Seviye; model?: string }
   kilit?: Kilit
+  ultra?: UltraDurum
   ajanlar: readonly AjanSatiri[]
   istatistik: Istatistik
 }
@@ -114,12 +116,16 @@ export function paneliCiz($: EngineInterface, e: RenderInput, v: PanelVerisi) {
         ),
         ayarSatiri(
           t.ayarUltracode,
-          v.ayar.acik ? t.ultraAciklama[v.ayar.ultracode] : undefined,
+          v.ultra ? t.ultraDurum[v.ultra] : v.ayar.acik ? t.ultraAciklama[v.ayar.ultracode] : undefined,
           (['oto', 'sor', 'kapali'] as const).map(u =>
             dugme(`ayar-ultra-${u}`, t.ultraAdi[u], v.ayar.acik && v.ayar.ultracode === u, () => v.eylem.ultracode(u)),
           ),
         ),
         ayarSatiri(t.ayarSecici, t.seciciAciklama, acKapaDugmesi('ayar-secici', v.ayar.secici, v.eylem.secici)),
+        // İzin modu menüsü masaüstü uygulamasınındır; başka yüzeyde satır çizilmez.
+        e.surface === 'desktop'
+          ? ayarSatiri(t.ayarIzin, t.izinAciklama, dugme('ayar-izin', t.izinAc, false, v.eylem.izinMenusu))
+          : null,
         ayarSatiri(
           t.ayarDil,
           undefined,

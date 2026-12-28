@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { AjanSatiri, Dil, Kilit, ModelAile, Oneri, Oturum, Seviye } from '../types'
+import type { AjanSatiri, Dil, Kilit, ModelAile, Oneri, Oturum, Seviye, UltraDurum } from '../types'
 import {
   BAGLAM_SINIRI,
   STORE_TOPLAM,
@@ -20,6 +20,7 @@ import { kurallariUygula } from './kurallar'
 import type { Kural } from './kurallar'
 import { METIN } from './metin'
 import type { Ayar, Mod, UltracodeModu } from './metin'
+import { modMenusunuAc } from './modmenu'
 import { aile, devamModeli, modelKarari } from './model'
 import { PANE, paneliCiz } from './panel'
 import {
@@ -46,7 +47,7 @@ import {
 import type { Gecmis, Tavsiye } from './siniflandir'
 
 // Oturumun değerleri ($.state): yeniden yüklemede korunur. Alanlar değişirse `shape` etiketini artır.
-const oneri = atom({ plugin: 'efor-modu', key: 'oneri' } as const, null, { shape: 'oneri-2' })
+const oneri = atom({ plugin: 'efor-modu', key: 'oneri' } as const, null, { shape: 'oneri-3' })
 const oturum = atom({ plugin: 'efor-modu', key: 'oturum' } as const, { sorma: false }, { shape: 'oturum-1' })
 const ajanlar = atom({ plugin: 'efor-modu', key: 'ajanlar' } as const, [], { shape: 'ajanlar-1' })
 const istatistik = atom({ plugin: 'efor-modu', key: 'istatistik' } as const, bosIstatistik(), {
@@ -260,7 +261,6 @@ async function degerlendir($: EngineInterface, b: Bekleyen): Promise<void> {
       durum: 'oto',
       tavsiye: b.uygulanan ?? mevcut,
       ...(b.uygulananModel ? { uygulananModel: b.uygulananModel } : {}),
-      ...(b.ultracode ? { ultracode: true } : {}),
       ...(b.modelOneri ? { model: b.modelOneri } : {}),
     }
     await update($, oneri, () => v)
@@ -349,6 +349,7 @@ async function ultracodeKarari(
 ): Promise<string | undefined> {
   if (ultracodeYazildiMi(metin)) {
     b.ultracode = true
+    await ultraYaz($, 'istendi')
     return undefined
   }
   const { ultracode, dil } = await ayarOku($)
@@ -374,8 +375,13 @@ async function ultracodeKarari(
     }
   }
   b.ultracode = true
+  await ultraYaz($, 'istendi')
   return ULTRACODE_NOTU[ultracode]
 }
+
+/** Ultracode'un görünen durumu; 'istendi' dışındakiler yalnız bu mesajda istenmişse yazılır. */
+const ultraYaz = ($: EngineInterface, durum: UltraDurum) =>
+  update($, oturum, o => (durum === 'istendi' || o.ultra ? { ...o, ultra: durum } : o))
 
 /** Bir istek için öneri sayacını en fazla bir kez artırır. */
 async function oneriSay($: EngineInterface, b: Bekleyen) {
@@ -535,6 +541,7 @@ async function istegiBaslat($: EngineInterface, metin: string): Promise<Bekleyen
   const b: Bekleyen = { sira: ++sayac, is, yedek, metin }
   bekleyen = b
   await update($, oneri, () => null)
+  await update($, oturum, ({ ultra: _eski, ...o }) => o)
   void is
     .then(t => {
       if (t && bekleyen === b) {
@@ -753,7 +760,7 @@ function otoSatiri($: EngineInterface, e: SeritGirdisi, ayar: Ayar) {
   )
 }
 
-function serit($: EngineInterface, e: SeritGirdisi, o: Oneri, dil: Dil) {
+function serit($: EngineInterface, e: SeritGirdisi, o: Oneri, dil: Dil, ultra?: UltraDurum) {
   const m = METIN[dil]
   const { Box, Text, Button } = $.ui.resolve(e)
   const gizle = () => update($, oneri, v => (v && v.sira === o.sira ? null : v))
@@ -783,7 +790,7 @@ function serit($: EngineInterface, e: SeritGirdisi, o: Oneri, dil: Dil) {
           <Text>
             <Text bold color="claude">⚡ {ad} · {dil === 'en' ? 'auto' : 'oto'} </Text>
             {m.otoBanner(o.tavsiye)}
-            {o.ultracode ? ` ${m.ultraBanner}` : ''}
+            {ultra ? ` ${m.ultraDurum[ultra]}` : ''}
             {o.uygulananModel ? ` ${m.modelUygulandi(o.uygulananModel)}` : ''}
             {hedefModel ? ` ${m.modelOneri(hedefModel, yukariModel)}` : ''}
           </Text>
@@ -938,8 +945,25 @@ export const register: Register = on => {
       } else {
         turlar.delete(e.turnId)
       }
+      if (e.agentId !== undefined) {
+        const durum: AjanSatiri['durum'] = e.reason === 'answer' ? 'bitti' : e.reason === 'aborted' ? 'durdu' : 'hata'
+        await ajanGuncelle($, e.agentId, a => (a.isAkisi ? { ...a, durum } : a))
+      } else if (e.reason === 'answer' && (await read($, oturum)).ultra === 'istendi') {
+        await ultraYaz($, 'kullanilmadi')
+      }
     } catch {
       // kayıt tutulamasa da tur biter
+    }
+    return r
+  })
+
+  // Yalnız izler: çağrı, izin sorusu ve sonuç olduğu gibi kalır.
+  on('tool.call', { tool: 'Workflow' }, async ($, e, next) => {
+    const r = await next(e)
+    try {
+      if (e.agentId === undefined) await ultraYaz($, r.deny !== undefined || r.isError ? 'baslamadi' : 'basladi')
+    } catch {
+      // durum gösterilemese de iş akışı sürer
     }
     return r
   })
@@ -958,6 +982,7 @@ export const register: Register = on => {
           model: r.model,
           oneri: yerelSiniflandir(e.prompt, ayar.dil).seviye,
           cikti: 0,
+          ...(e.workflow ? { isAkisi: true } : {}),
         })
       }
     } catch {
@@ -1011,6 +1036,10 @@ export const register: Register = on => {
         const a = await ayarOku($)
         await ayarYaz($, a, { dil: a.dil === 'tr' ? 'en' : 'tr' })
       },
+      izinMenusu: async () => {
+        if (await modMenusunuAc($)) return
+        $.ui.toast(METIN[(await ayarOku($)).dil].izinAcilamadi)
+      },
     }
     return paneliCiz($, e, {
       dil: ayar.dil,
@@ -1018,6 +1047,7 @@ export const register: Register = on => {
       eylem,
       ana: { ...(efor ? { efor } : {}), ...(sonModel ? { model: sonModel } : {}) },
       ...(o.kilit ? { kilit: o.kilit } : {}),
+      ...(o.ultra ? { ultra: o.ultra } : {}),
       ajanlar: list,
       istatistik: ist,
     })
@@ -1026,14 +1056,16 @@ export const register: Register = on => {
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     let o: Oneri | null = null
     let ayar: Ayar | undefined
+    let ultra: UltraDurum | undefined
     try {
       o = await read($, oneri)
+      ultra = (await read($, oturum)).ultra
       ayar = await ayarOku($)
     } catch {
       // okunamazsa şerit çizilmez, istem alanı bozulmaz
     }
     if (e.props.hasSurvey) return next(e)
-    if (o) return serit($, e, o, ayar?.dil ?? 'en')
+    if (o) return serit($, e, o, ayar?.dil ?? 'en', ultra)
     return ayar?.acik && ayar.mod === 'oto' ? otoSatiri($, e, ayar) : next(e)
   })
 

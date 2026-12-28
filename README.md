@@ -6,7 +6,7 @@
 
 **Claude Code picks the right effort level for every message, so you don't have to.**
 
-[![Version](https://img.shields.io/badge/version-0.6.0-4493f8?style=flat-square)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.7.0-4493f8?style=flat-square)](CHANGELOG.md)
 [![CI](https://img.shields.io/github/actions/workflow/status/VMG-Emjan/ai-claude-efor-modu/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/VMG-Emjan/ai-claude-efor-modu/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-2ea44f?style=flat-square)](LICENSE)
 
@@ -56,7 +56,7 @@ rules decide. [How it decides](docs/how-it-decides.md)
 
 Press **Settings** above the prompt, or type `/efor pane`.
 
-<img src="docs/assets/readme/pane.svg" alt="Drawing of the settings pane: the current effort level with a five-step bar, then buttons for effort mode, mode, ultracode, picker sync and language." width="800" />
+<img src="docs/assets/readme/pane.svg" alt="Drawing of the settings pane: the current effort level with a five-step bar, then buttons for effort mode, mode, ultracode, picker sync, permission mode and language." width="800" />
 
 <sub>A drawing of the pane, not a screenshot. The app sets the fonts and button style.</sub>
 
@@ -65,6 +65,7 @@ Press **Settings** above the prompt, or type `/efor pane`.
 | **Mode** | **Auto** sets the level itself · **Ask** asks when the level does not fit · **Suggest** only shows a suggestion |
 | **Ultracode** | **Auto** requests it for large tasks · **Ask** asks you first (default) · **Off** never suggests it |
 | **Sync the picker** | The desktop app's effort picker follows the level. It needs [a permission you add once](docs/modes.md#picker-sync) |
+| **Permission mode** | Opens the desktop app's own mode menu, and you pick the mode there (the button works on Windows) |
 
 The pane also shows running agents with their levels, and token use per message.
 `/efor off` turns everything off. [All commands](docs/commands.md)
@@ -77,6 +78,7 @@ The pane also shows running agents with their levels, and token use per message.
   keyword rules instead; they know fewer phrases and rate unknown requests Medium.
 - **Auto stops at Extra.** It never picks Max by itself.
 - **Token savings are estimates**, based on rough per-level multipliers.
+- **Ultracode here covers one task.** The app's own Ultracode setting is for the whole chat and does not change.
 - **Ultracode uses many more tokens.** Claude Code's own permission question and limits still apply.
 
 ## More

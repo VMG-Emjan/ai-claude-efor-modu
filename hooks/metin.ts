@@ -1,4 +1,4 @@
-import type { Dil, ModelAile, Seviye, TurKaydi } from '../types'
+import type { Dil, ModelAile, Seviye, TurKaydi, UltraDurum } from '../types'
 import { kisa } from './istatistik'
 import type { Kural } from './kurallar'
 
@@ -84,10 +84,15 @@ const tr = {
   hayir: (m: Seviye) => `${AD[m].ad} ile devam et`,
   sorma: 'Bu oturumda bir daha sorma',
   soruBasligi: 'Efor',
-  ultraSoru: 'Bu iş büyük ve parçalara bölünebiliyor. Ultracode ile yapayım mı? Birçok ajan çalışır, daha çok token harcar.',
-  ultraEvet: 'Evet, ultracode ile',
+  ultraSoru: 'Bu iş büyük ve parçalara bölünebiliyor. Ultracode ile yapayım mı? Birçok ajan çalışır, daha çok token harcar. Yalnız bu iş için geçerlidir; uygulamanın Ultracode ayarını değiştirmez.',
+  ultraEvet: 'Evet, yalnız bu iş için',
   ultraHayir: 'Hayır, normal yap',
-  ultraBanner: 'Ultracode istendi.',
+  ultraDurum: {
+    istendi: 'Ultracode yalnız bu iş için istendi.',
+    basladi: 'Ultracode bu iş için başladı.',
+    baslamadi: 'Ultracode bu işte başlayamadı.',
+    kullanilmadi: 'Claude bu işte ultracode kullanmadı.',
+  } as Record<UltraDurum, string>,
   ultraAyarlandi: (u: UltracodeModu) =>
     ({
       oto: 'Ultracode oto: büyük ve parçalara bölünebilen işlerde sormadan istenir. Daha çok token harcar.',
@@ -213,6 +218,10 @@ const tr = {
   } as Record<Mod, string>,
   kapaliAciklama: 'Kapalıyken efor seviyesine karışmaz.',
   seciciAciklama: 'İzin verdiysen uygulamadaki efor yazısı da değişir.',
+  ayarIzin: 'İzin modu',
+  izinAciklama: 'Uygulamanın mod menüsünü açar; modu sen seçersin.',
+  izinAc: 'Menüyü aç',
+  izinAcilamadi: "Menü açılamadı. Ctrl+Shift+M'ye bas (Mac'te Cmd+Shift+M).",
   panelSeviye: 'Efor seviyesi',
   panelOzet: (tur: number, token: string) => `${tur} mesajda ${token} token`,
   panelAjanlar: 'Ajanlar',
@@ -253,10 +262,15 @@ const en: Metin = {
   hayir: (m: Seviye) => `Keep ${AD[m].ad}`,
   sorma: "Don't ask again this session",
   soruBasligi: 'Effort',
-  ultraSoru: 'This is a large task that splits into parts. Run it with ultracode? Many agents work on it and it uses more tokens.',
-  ultraEvet: 'Yes, with ultracode',
+  ultraSoru: 'This is a large task that splits into parts. Run it with ultracode? Many agents work on it and it uses more tokens. This covers only this task; it does not change the app\'s Ultracode setting.',
+  ultraEvet: 'Yes, for this task only',
   ultraHayir: 'No, run it normally',
-  ultraBanner: 'Ultracode requested.',
+  ultraDurum: {
+    istendi: 'Ultracode requested for this task only.',
+    basladi: 'Ultracode started for this task.',
+    baslamadi: 'Ultracode could not start for this task.',
+    kullanilmadi: 'Claude did not use ultracode for this task.',
+  } as Record<UltraDurum, string>,
   ultraAyarlandi: (u: UltracodeModu) =>
     ({
       oto: 'Ultracode auto: large tasks that split into parts ask for it without a question. Uses more tokens.',
@@ -382,6 +396,10 @@ const en: Metin = {
   } as Record<Mod, string>,
   kapaliAciklama: 'While off, it leaves the effort level alone.',
   seciciAciklama: "If you allowed it, the app's effort picker follows too.",
+  ayarIzin: 'Permission mode',
+  izinAciklama: "Opens the app's mode menu; you pick the mode.",
+  izinAc: 'Open menu',
+  izinAcilamadi: 'The menu could not open. Press Ctrl+Shift+M (Cmd+Shift+M on Mac).',
   panelSeviye: 'Effort level',
   panelOzet: (tur: number, token: string) => `${token} tokens in ${tur} messages`,
   panelAjanlar: 'Agents',

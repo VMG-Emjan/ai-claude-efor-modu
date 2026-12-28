@@ -16,8 +16,6 @@ export type Oneri = {
   model?: ModelAile
   /** Oto modelin bu tura uyguladığı model ailesi. */
   uygulananModel?: ModelAile
-  /** Bu iş ultracode (çok ajanlı çalışma) ile istendi. */
-  ultracode?: boolean
 }
 
 /** Süren işin kilidi: aynı işin devam mesajları bu seviyenin altına inmez. */
@@ -31,12 +29,20 @@ export type Kilit = {
   sira: number
 }
 
+/**
+ * Son mesaj için istenen ultracode'un durumu. Uygulamanın sohbet geneli Ultracode ayarı değildir; onu eklenti
+ * göremez. basladi: Workflow aracı bu iş için gerçekten başladı.
+ */
+export type UltraDurum = 'istendi' | 'basladi' | 'baslamadi' | 'kullanilmadi'
+
 /** Bu oturuma özel durum (yeniden yüklemede korunur, oturum bitince gider). */
 export type Oturum = {
   /** "Bu oturumda bir daha sorma" seçildi mi. */
   sorma: boolean
   /** Ultracode sorusunda "bu oturumda bir daha sorma" seçildi mi. */
   ultracodeSorma?: boolean
+  /** Son mesaj ultracode ile istendiyse durumu; yeni mesajda silinir. */
+  ultra?: UltraDurum
   kilit?: Kilit
   /** Seçici eşitlendiyse: kişinin kendi ayarı ve seçiciye bizim koyduğumuz seviye. */
   secici?: { kisi: Seviye; ayarlanan: Seviye }
@@ -53,6 +59,8 @@ export type AjanSatiri = {
   /** Ajanın görevine göre yerel kuralların önerdiği efor. */
   oneri?: Seviye
   cikti: number
+  /** İş akışının (Workflow) ajanı: bittiğini agent.report değil, kendi turunun sonu bildirir. */
+  isAkisi?: boolean
 }
 
 /** Tamamlanan bir turun token kaydı. */

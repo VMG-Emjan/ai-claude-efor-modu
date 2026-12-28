@@ -67,6 +67,8 @@ type Kayit = {
   secici: string[]
   acilan: string[]
   notlar: string[]
+  araclar: string[]
+  uyarilar: string[]
   saat: { advance: (ms: number) => Promise<unknown> }
 }
 
@@ -82,7 +84,7 @@ const kur = (
 ) => {
   mock.store(on, { dil: 'tr', mod: 'sor', ...depo })
   const saat = mock.clock(on) as any
-  const k: Kayit = { saat, secici: [], acilan: [], notlar: [], sorular: [], komutlar: [], eforlar: [], modeller: [], askSorulari: [], durumlar: [] }
+  const k: Kayit = { saat, secici: [], acilan: [], notlar: [], araclar: [], uyarilar: [], sorular: [], komutlar: [], eforlar: [], modeller: [], askSorulari: [], durumlar: [] }
   on('model.complete', (_: unknown, e: { prompt: string }) => {
     const cevap = cevaplar[Math.min(k.sorular.length, cevaplar.length - 1)] ?? ''
     k.sorular.push(e.prompt)
@@ -104,7 +106,10 @@ const kur = (
     k.durumlar.push(typeof e === 'string' ? e : (e as { text?: string } | undefined)?.text)
     return { value: undefined }
   })
-  on('ui.toast', () => ({ value: undefined }))
+  on('ui.toast', (_: unknown, e: any) => {
+    k.uyarilar.push(typeof e === 'string' ? e : e.text)
+    return { value: undefined }
+  })
   on('ui.open', (_: unknown, e: { id: string }) => {
     k.acilan.push(e.id)
     return { value: { isPlaced: true } }
@@ -112,6 +117,7 @@ const kur = (
   on('ui.close', () => ({ value: undefined }))
   // $.ui.ask, AskUserQuestion aracının bir çağrısıdır: cevabı motor yerine burası verir.
   on('tool.call', (_: unknown, e: { tool: string; questions?: { question: string; options: { label: string }[] }[] }) => {
+    k.araclar.push(e.tool)
     if (e.tool.endsWith('set_session_effort')) k.secici.push((e as unknown as { effort: string }).effort)
     if (e.tool !== 'AskUserQuestion' || !e.questions?.[0]) return { result: {} }
     const q = e.questions[0]
@@ -139,7 +145,8 @@ const kur = (
     return ADIM_SONU(e)
   })
   on('turn.complete', (_: unknown, e: { answer: string; usage?: unknown }) => ({ text: e.answer, usage: e.usage }))
-  on('agent.spawn', () => ({ model: 'claude-sonnet-5-5', agentId: 'ajan-1' }))
+  let ajanNo = 0
+  on('agent.spawn', () => ({ model: 'claude-sonnet-5-5', agentId: `ajan-${++ajanNo}` }))
   on('agent.report', (_: unknown, e: { text: string }) => ({ text: e.text }))
   return k
 }
@@ -611,7 +618,7 @@ test('ultracode varsayılanı Sor: evet denirse not eklenir, hayır denirse ekle
   expect(k.notlar[0]).toContain('answered yes')
   await adim($, 't1', 0, 'low')
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
-  await bekle(async () => (await ui.find({ type: 'Text', text: /Ultracode istendi/ })) !== undefined)
+  await bekle(async () => (await ui.find({ type: 'Text', text: /yalnız bu iş için istendi/ })) !== undefined)
   await ui.unmount()
 })
 
@@ -652,6 +659,55 @@ test('kişi ultracode yazdıysa sorulmaz ve efor High altına inmez', async ($, 
   expect(k.eforlar).toEqual(['high'])
 })
 
+test('ultracode durumu: istendi, başladı, başlayamadı, kullanılmadı; yeni mesajda silinir', async ($, on) => {
+  let cevap: object = { result: { status: 'async_launched' } }
+  on('tool.call', { tool: 'Workflow' }, () => cevap as any)
+  await ultraKur($, on, undefined, { secim: 0 })
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const gorunur = (text: RegExp) => bekle(async () => (await ui.find({ type: 'Text', text })) !== undefined)
+  const iste = () => $.prompt.submit(istem('Yeni konu: tüm projeyi baştan sona denetle'))
+
+  await iste()
+  await gorunur(/yalnız bu iş için istendi/)
+  expect(await $.tool.call({ tool: 'Workflow', script: 'x' } as any)).toMatchObject(cevap)
+  await gorunur(/bu iş için başladı/)
+  // Başladıysa tur bitince "kullanılmadı" denmez.
+  await adim($, 't1', 0, 'low')
+  await $.turn.complete(turBitti('t1', 10))
+  await gorunur(/bu iş için başladı/)
+
+  await iste()
+  cevap = { deny: 'kişi izin vermedi' }
+  await $.tool.call({ tool: 'Workflow', script: 'x' } as any)
+  await gorunur(/başlayamadı/)
+
+  await iste()
+  await adim($, 't3', 0, 'low')
+  await $.turn.complete(turBitti('t3', 10))
+  await gorunur(/ultracode kullanmadı/)
+
+  await $.prompt.submit(istem('tamam'))
+  await gorunur(/Büyük işlerde başlamadan sana sorar/)
+  // İstenmemiş işte modelin kendi çağrısı durum yazmaz.
+  await $.tool.call({ tool: 'Workflow', script: 'x' } as any)
+  await gorunur(/Büyük işlerde başlamadan sana sorar/)
+  await ui.unmount()
+})
+
+test('iş akışının ajanı kendi turu bitince panelde bitti olur; sıradan ajan raporunu bekler', async ($, on) => {
+  await ultraKur($, on, undefined)
+  const baslat = (workflow?: object) =>
+    $.agent.spawn({ description: workflow ? 'akış ajanı' : 'tek ajan', subagentType: 'x', prompt: 'incele', ...(workflow ? { workflow } : {}) } as any)
+  await baslat({ runId: 'wf_1' })
+  await baslat()
+  await $.turn.complete({ ...turBitti('u1', 5), agentId: 'ajan-1' } as any)
+  await $.turn.complete({ ...turBitti('u2', 5), agentId: 'ajan-2' } as any)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await bekle(async () => (await ui.find({ type: 'Text', text: /bitti/ })) !== undefined)
+  expect(await ui.find({ type: 'Text', text: /çalışıyor/ })).toBeDefined()
+  await ui.unmount()
+})
+
 test('panelde ultracode düğmeleri: Oto, Sor, Kapalı', async ($, on) => {
   await ultraKur($, on, undefined)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
@@ -662,6 +718,40 @@ test('panelde ultracode düğmeleri: Oto, Sor, Kapalı', async ($, on) => {
   await ui.press({ key: 'ayar-ultra-kapali' })
   await bekle(async () => (await secili('kapali')) === 'primary')
   expect(await secili('oto')).toBe('secondary')
+  await ui.unmount()
+})
+
+test('izin modu düğmesi yalnızca uygulamanın menüsünü açar, mod değiştirmez', async ($, on) => {
+  const k = kur(on, [DUSUK])
+  const calisan: string[][] = []
+  let kod = 0
+  on('process.run', (_: unknown, e: any) => {
+    calisan.push([...e.argv])
+    return { value: { exitCode: kod, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+  })
+  await $.session.start({ source: 'startup', cwd: 'C:/x' } as any)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'ayar-izin' })
+  await bekle(async () => calisan.length === 1)
+  expect(calisan[0]?.[0]).toBe('powershell.exe')
+  // Öndeki pencere Claude değilse tuşlardan önce çıkılır.
+  const betik = calisan[0]?.at(-1) ?? ''
+  expect(betik.indexOf('exit 3') > 0 && betik.indexOf('exit 3') < betik.indexOf('::keybd_event(')).toBe(true)
+  expect(k.uyarilar).toEqual([])
+  // Açılamazsa kısayol söylenir.
+  kod = 3
+  await ui.press({ key: 'ayar-izin' })
+  await bekle(async () => k.uyarilar.length === 1)
+  expect(k.uyarilar[0]).toContain('Ctrl+Shift+M')
+  expect(k.araclar).toEqual([])
+  await ui.unmount()
+})
+
+test('izin modu satırı terminalde görünmez', async ($, on) => {
+  kur(on, [DUSUK])
+  await $.session.start({ source: 'startup', cwd: 'C:/x' } as any)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect(await ui.find({ type: 'Button', key: 'ayar-izin' })).toBeUndefined()
   await ui.unmount()
 })
 

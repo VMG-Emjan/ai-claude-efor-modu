@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.7.0
+
+- **Clearer ultracode question.** It now says that Yes covers only this task and does not change
+  the app's own Ultracode setting, which is for the whole chat.
+- **See if ultracode really started.** The pane and the line above the prompt show whether it was
+  requested, started, could not start, or was not used by Claude.
+- Fixed: agents of a workflow stayed "running" in the pane after they finished.
+- **Permission mode button in the pane.** It opens the desktop app's own mode menu; you pick
+  the mode there. The plugin never changes the permission mode. On Windows it presses the
+  app's shortcut (Ctrl+Shift+M), only while Claude is the window in front; elsewhere, or if
+  that fails, it tells you the shortcut.
+
 ## 0.6.0
 
 - **Ultracode: Auto, Ask, Off.** For a large task that splits into independent parts, the
